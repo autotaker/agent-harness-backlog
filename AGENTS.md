@@ -12,7 +12,7 @@
 4. 実装範囲が実装計画のどのPhaseに属するかを確認する。
 5. 既存の変更を保持し、依頼対象外のファイルを変更しない。
 
-サブエージェントの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`の`[agents.<name>]`がrole registry、各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
+サブエージェントとPermission Profileの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`は`default_permissions`と`[permissions.<name>]`でプロジェクトのローカル実行境界を定義し、`[agents.<name>]`でrole registryを定義する。各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
 
 ## Agent topology
 
@@ -35,6 +35,7 @@ root
 
 - workspaceは原則共有する。worktree分離はrootが例外的に必要と判断した場合だけ使う。
 - rootはdev起動時に、allowed paths、forbidden paths、他agentの担当pathsをプロンプトへ明示する。
+- rootは、devまたはqaへ割り当てた担当範囲の実装・テストを自ら奪わない。担当agentの成果を待ち、rootは統合、競合解決、共有契約の調整、全体検証に専念する。
 - devは指定されたallowed paths以外を変更してはならない。
 - 範囲外の変更、リネーム、削除、format、generate、module tidyが必要になった場合は停止してrootへ報告する。
 - devは他agentの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
@@ -42,6 +43,7 @@ root
 - write scopeが重なるタスクはrootが直列化する。
 - tech lead、dev、qaのrole別並列上限を超える起動をしてはならない。QAはrootが必要と判断したときだけ起動する。
 - `go.mod`、`Makefile`、`.codex/config.toml`、`.codex/agents/`、`docs/adr/`、migration、共有API、共有domain型は原則rootが所有する。
+- `.codex/config.toml`のPermission Profileはrootが変更・検証し、dev・qaへ割り当てた担当範囲をrootが奪わない。
 - devはコミットを作成しない。
 - rootはdev開始前と統合前に`git status`と変更ファイル一覧を確認する。
 

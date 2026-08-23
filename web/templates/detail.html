@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{.PageTitle}}</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="page-container site-header__inner">
+        <p class="product-name"><a href="/">Agent Backlog</a></p>
+        <nav aria-label="Primary navigation">
+          <a href="/">Dashboard</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-container detail-page">
+      <p class="breadcrumb"><a href="{{.BackURL}}">Back to backlog overview</a></p>
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">Backlog detail</p>
+          <h1><code>{{.Backlog.DisplayID}}</code> {{.Backlog.Title}}</h1>
+          <p class="backlog-card__epic">{{.Backlog.EpicLabel}} — {{.Backlog.EpicTitle}}</p>
+        </div>
+        <div class="page-actions">
+          <span class="status-badge {{.Backlog.StatusClass}}">{{.Backlog.StatusLabel}}</span>
+          <span class="availability {{.Backlog.AvailabilityClass}}">{{.Backlog.AvailabilityLabel}}</span>
+        </div>
+      </header>
+
+      <section class="detail-section" aria-labelledby="attributes-heading">
+        <h2 id="attributes-heading">Attributes</h2>
+        <dl class="detail-list">
+          <div><dt>Status</dt><dd><span class="status-badge {{.Backlog.StatusClass}}">{{.Backlog.StatusLabel}}</span></dd></div>
+          <div><dt>Availability</dt><dd>{{.Backlog.AvailabilityLabel}}</dd></div>
+          <div><dt>Assignee</dt><dd>{{.Backlog.Assignee}}</dd></div>
+          <div><dt>Dependencies</dt><dd>{{.Backlog.Dependencies}}</dd></div>
+          <div><dt>Version</dt><dd>{{.Backlog.Version}}</dd></div>
+          <div><dt>Created</dt><dd><time datetime="{{.Backlog.CreatedAt.RFC3339}}">{{.Backlog.CreatedAt.Display}}</time></dd></div>
+          <div><dt>Updated</dt><dd><time datetime="{{.Backlog.UpdatedAt.RFC3339}}">{{.Backlog.UpdatedAt.Display}}</time></dd></div>
+          {{if .Backlog.ClosedAt.RFC3339}}<div><dt>Closed</dt><dd><time datetime="{{.Backlog.ClosedAt.RFC3339}}">{{.Backlog.ClosedAt.Display}}</time></dd></div>{{end}}
+        </dl>
+        <div class="long-text">
+          <h3>Description</h3>
+          {{if .Backlog.Description}}<p>{{.Backlog.Description}}</p>{{else}}<p class="muted">No description.</p>{{end}}
+        </div>
+      </section>
+
+      <div class="detail-grid">
+        <section class="detail-section" aria-labelledby="dependencies-heading">
+          <h2 id="dependencies-heading">Dependencies</h2>
+          {{if .Dependencies}}
+            <ul class="dependency-list">
+              {{range .Dependencies}}
+                <li>
+                  <a href="{{.DetailURL}}"><code>{{.DisplayID}}</code> {{.Title}}</a>
+                  <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span>
+                  {{if .Satisfied}}<span class="availability availability-actionable">Satisfied</span>{{else}}<span class="availability availability-blocked">Unsatisfied</span>{{end}}
+                </li>
+              {{end}}
+            </ul>
+          {{else}}<p class="state state--empty">This Backlog has no dependencies.</p>{{end}}
+        </section>
+
+        <section class="detail-section" aria-labelledby="reverse-dependencies-heading">
+          <h2 id="reverse-dependencies-heading">Reverse dependencies</h2>
+          {{if .ReverseDependencies}}
+            <ul class="dependency-list">
+              {{range .ReverseDependencies}}
+                <li><a href="{{.DetailURL}}"><code>{{.DisplayID}}</code> {{.Title}}</a> <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></li>
+              {{end}}
+            </ul>
+          {{else}}<p class="state state--empty">No other Backlogs depend on this one.</p>{{end}}
+        </section>
+      </div>
+
+      <section class="detail-section" aria-labelledby="history-heading">
+        <h2 id="history-heading">Lifecycle history</h2>
+        {{if .Events}}
+          <ol class="detail-events">
+            {{range .Events}}
+              <li>
+                <article class="event-card">
+                  <header class="event-card__heading">
+                    <time datetime="{{.OccurredAt.RFC3339}}">{{.OccurredAt.Display}}</time>
+                    <span class="event-card__actor">{{.Actor}}</span>
+                    <code>{{.EventType}}</code>
+                  </header>
+                  <p>{{.Summary}}</p>
+                  {{if .Comment}}<p class="event-comment">{{.Comment}}</p>{{end}}
+                </article>
+              </li>
+            {{end}}
+          </ol>
+        {{else}}<p class="state state--empty">No lifecycle events are available.</p>{{end}}
+      </section>
+
+      <section class="detail-section" aria-labelledby="comments-heading">
+        <h2 id="comments-heading">Comments</h2>
+        {{if .Comments}}
+          <ol class="comments-list">
+            {{range .Comments}}
+              <li>
+                <article class="comment-card">
+                  <header><span>{{.Actor}}</span> <time datetime="{{.OccurredAt.RFC3339}}">{{.OccurredAt.Display}}</time></header>
+                  <p>{{if .Comment}}{{.Comment}}{{else}}{{.Summary}}{{end}}</p>
+                </article>
+              </li>
+            {{end}}
+          </ol>
+        {{else}}<p class="state state--empty">No comments are available.</p>{{end}}
+      </section>
+
+      <section class="detail-section" aria-labelledby="payload-heading">
+        <h2 id="payload-heading">Event payloads</h2>
+        {{if .ShowRawPayload}}
+          <p><a class="button button--link" href="{{.HideRawPayloadURL}}">Hide raw payloads</a></p>
+          {{if .Events}}
+            <ol class="raw-events">
+              {{range .Events}}
+                <li>
+                  <h3><code>{{.EventType}}</code> — <time datetime="{{.OccurredAt.RFC3339}}">{{.OccurredAt.Display}}</time></h3>
+                  <pre><code>{{.RawPayload}}</code></pre>
+                </li>
+              {{end}}
+            </ol>
+          {{else}}<p class="state state--empty">No event payloads are available.</p>{{end}}
+        {{else}}
+          <p>Raw payloads are hidden by default.</p>
+          <a class="button button--secondary" href="{{.RawPayloadURL}}">Show raw payloads</a>
+        {{end}}
+      </section>
+
+      <section class="detail-section" aria-labelledby="cli-heading">
+        <h2 id="cli-heading">CLI command</h2>
+        <p>Use the CLI to make changes:</p>
+        <pre><code>{{.CLICommand}}</code></pre>
+      </section>
+    </main>
+  </body>
+</html>

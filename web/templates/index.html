@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agent Backlog</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="page-container site-header__inner">
+        <p class="product-name"><a href="/">Agent Backlog</a></p>
+        <nav aria-label="Primary navigation">
+          <a href="/">Dashboard</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-container" data-api-refresh="/api/v1/backlogs?limit=1">
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">Read-only workspace</p>
+          <h1>Backlog overview</h1>
+          <p class="page-intro">Inspect current work, dependencies, and immutable event history. Use the CLI for changes.</p>
+        </div>
+        <div class="page-actions">
+          <p class="last-updated">Last updated <time data-last-updated datetime="{{.LastUpdated.RFC3339}}">{{.LastUpdated.Display}}</time></p>
+          <button type="button" class="button button--secondary" data-reload>Reload</button>
+        </div>
+      </header>
+
+      <section class="filter-panel" aria-labelledby="filter-heading">
+        <h2 id="filter-heading">Filters and view</h2>
+        <form method="get" action="/" class="filter-form">
+          <div class="filter-grid">
+            <div class="field">
+              <label for="epic-filter">Epic</label>
+              <select id="epic-filter" name="epic">
+                <option value="">All epics</option>
+                {{range .Epics}}
+                  <option value="{{.Value}}" {{if eq .Value $.Filters.Epic}}selected{{end}}>{{.Label}}</option>
+                {{end}}
+              </select>
+            </div>
+            <div class="field">
+              <label for="assignee-filter">Assignee</label>
+              <select id="assignee-filter" name="assignee">
+                <option value="">All assignees</option>
+                {{range .Assignees}}
+                  <option value="{{.}}" {{if eq . $.Filters.Assignee}}selected{{end}}>{{.}}</option>
+                {{end}}
+              </select>
+            </div>
+            <div class="field">
+              <label for="status-filter">Status</label>
+              <select id="status-filter" name="status">
+                <option value="">All statuses</option>
+                <option value="open" {{if eq .Filters.Status "open"}}selected{{end}}>Open</option>
+                <option value="in_progress" {{if eq .Filters.Status "in_progress"}}selected{{end}}>In Progress</option>
+                <option value="done" {{if eq .Filters.Status "done"}}selected{{end}}>Done</option>
+                <option value="cancelled" {{if eq .Filters.Status "cancelled"}}selected{{end}}>Cancelled</option>
+              </select>
+            </div>
+            <div class="field field--wide">
+              <label for="search-filter">Search ID, title, or description</label>
+              <input id="search-filter" name="q" type="search" value="{{.Filters.Search}}" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="view-filter">View</label>
+              <select id="view-filter" name="view">
+                <option value="kanban" {{if eq .ActiveView "kanban"}}selected{{end}}>Kanban</option>
+                <option value="timeline" {{if eq .ActiveView "timeline"}}selected{{end}}>Timeline</option>
+                <option value="list" {{if eq .ActiveView "list"}}selected{{end}}>List</option>
+              </select>
+            </div>
+          </div>
+
+          <fieldset class="timeline-filters">
+            <legend>Timeline filters</legend>
+            <div class="filter-grid">
+              <div class="field">
+                <label for="backlog-filter">Backlog ID</label>
+                <input id="backlog-filter" name="backlog" type="search" inputmode="numeric" value="{{.Filters.Backlog}}" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="actor-filter">Actor</label>
+                <input id="actor-filter" name="actor" type="search" value="{{.Filters.Actor}}" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="event-type-filter">Event type</label>
+                <select id="event-type-filter" name="event_type">
+                  <option value="">All event types</option>
+                  {{range .EventTypes}}
+                    <option value="{{.}}" {{if eq . $.Filters.EventType}}selected{{end}}>{{.}}</option>
+                  {{end}}
+                </select>
+              </div>
+              <div class="field">
+                <label for="from-filter">From date</label>
+                <input id="from-filter" name="from" type="date" value="{{.Filters.From}}">
+              </div>
+              <div class="field">
+                <label for="to-filter">To date</label>
+                <input id="to-filter" name="to" type="date" value="{{.Filters.To}}">
+              </div>
+              <div class="field">
+                <label for="order-filter">Event order</label>
+                <select id="order-filter" name="order">
+                  <option value="desc" {{if eq .Filters.Order "desc"}}selected{{end}}>Newest first</option>
+                  <option value="asc" {{if eq .Filters.Order "asc"}}selected{{end}}>Oldest first</option>
+                </select>
+              </div>
+            </div>
+          </fieldset>
+
+          <div class="form-actions">
+            <button type="submit" class="button">Apply filters</button>
+            {{if .HasFilters}}<a class="button button--link" href="/">Clear filters</a>{{end}}
+          </div>
+        </form>
+      </section>
+
+      {{if .Error}}
+        <section class="state state--error" role="alert" aria-labelledby="error-heading">
+          <h2 id="error-heading">Data unavailable</h2>
+          <p>{{.Error}}</p>
+          <a class="button button--secondary" href="{{.ReloadURL}}">Try again</a>
+        </section>
+      {{end}}
+
+      <nav class="view-switcher" aria-label="Backlog views">
+        <a href="{{.ViewURLs.Kanban}}" {{if eq .ActiveView "kanban"}}aria-current="page"{{end}}>Kanban</a>
+        <a href="{{.ViewURLs.Timeline}}" {{if eq .ActiveView "timeline"}}aria-current="page"{{end}}>Timeline</a>
+        <a href="{{.ViewURLs.List}}" {{if eq .ActiveView "list"}}aria-current="page"{{end}}>List</a>
+      </nav>
+
+      <section id="view-kanban" class="view-panel" data-view-panel="kanban" aria-labelledby="kanban-heading" {{if ne .ActiveView "kanban"}}hidden{{end}}>
+        <header class="section-heading">
+          <h2 id="kanban-heading">Kanban</h2>
+          <p>Backlogs grouped by lifecycle status. Open cards include dependency availability.</p>
+        </header>
+        <div class="kanban-board">
+          {{range .Columns}}
+            <section class="kanban-column" data-status="{{.Status}}" aria-labelledby="column-{{.Status}}-heading">
+              <header class="kanban-column__heading">
+                <h3 id="column-{{.Status}}-heading">{{.Label}}</h3>
+                <span class="count">{{len .Items}}</span>
+              </header>
+              {{if .Items}}
+                <ol class="backlog-cards">
+                  {{range .Items}}
+                    <li>
+                      <article class="backlog-card" aria-labelledby="card-{{.ID}}-title">
+                        <p class="backlog-card__meta"><code>{{.DisplayID}}</code> <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></p>
+                        <h4 id="card-{{.ID}}-title" class="backlog-card__title"><a href="{{.DetailURL}}">{{.Title}}</a></h4>
+                        <p class="backlog-card__epic">{{.EpicLabel}} — {{.EpicTitle}}</p>
+                        <p class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</p>
+                        <dl class="compact-details">
+                          <div><dt>Assignee</dt><dd>{{.Assignee}}</dd></div>
+                          <div><dt>Dependencies</dt><dd>{{.Dependencies}}</dd></div>
+                          <div><dt>Updated</dt><dd><time datetime="{{.UpdatedAt.RFC3339}}">{{.UpdatedAt.Display}}</time></dd></div>
+                        </dl>
+                      </article>
+                    </li>
+                  {{end}}
+                </ol>
+              {{else}}
+                <p class="empty-message">No Backlogs in this column.</p>
+              {{end}}
+            </section>
+          {{end}}
+        </div>
+      </section>
+
+      <section id="view-timeline" class="view-panel" data-view-panel="timeline" aria-labelledby="timeline-heading" {{if ne .ActiveView "timeline"}}hidden{{end}}>
+        <header class="section-heading">
+          <h2 id="timeline-heading">Timeline</h2>
+          <p>Immutable event history grouped by date.</p>
+        </header>
+        {{if .EventGroups}}
+          <ol class="timeline">
+            {{range .EventGroups}}
+              <li class="timeline-group">
+                <h3>{{.Date}}</h3>
+                <ol class="timeline-events">
+                  {{range .Events}}
+                    <li>
+                      <article class="event-card">
+                        <header class="event-card__heading">
+                          <time datetime="{{.OccurredAt.RFC3339}}">{{.OccurredAt.Display}}</time>
+                          <span class="event-card__actor">{{.Actor}}</span>
+                          <code>{{.EventType}}</code>
+                        </header>
+                        <p><a href="{{.BacklogURL}}"><code>{{.BacklogLabel}}</code> {{.BacklogTitle}}</a></p>
+                        <p class="event-summary">{{.Summary}}</p>
+                        {{if .Comment}}<p class="event-comment">{{.Comment}}</p>{{end}}
+                      </article>
+                    </li>
+                  {{end}}
+                </ol>
+              </li>
+            {{end}}
+          </ol>
+        {{else}}
+          <p class="state state--empty">No events match the current filters.</p>
+        {{end}}
+      </section>
+
+      <section id="view-list" class="view-panel" data-view-panel="list" aria-labelledby="list-heading" {{if ne .ActiveView "list"}}hidden{{end}}>
+        <header class="section-heading">
+          <h2 id="list-heading">List</h2>
+          <p>Backlogs sorted by Epic, lifecycle status, and ID.</p>
+        </header>
+        {{if .Backlogs}}
+          <div class="table-scroll">
+            <table>
+              <caption>Backlog list</caption>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">Epic</th>
+                  <th scope="col">Title</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Availability</th>
+                  <th scope="col">Assignee</th>
+                  <th scope="col">Dependencies</th>
+                  <th scope="col">Version</th>
+                  <th scope="col">Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {{range .Backlogs}}
+                  <tr>
+                    <th scope="row"><a href="{{.DetailURL}}"><code>{{.DisplayID}}</code></a></th>
+                    <td>{{.EpicLabel}} — {{.EpicTitle}}</td>
+                    <td><a href="{{.DetailURL}}">{{.Title}}</a></td>
+                    <td><span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></td>
+                    <td><span class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</span></td>
+                    <td>{{.Assignee}}</td>
+                    <td>{{.Dependencies}}</td>
+                    <td>{{.Version}}</td>
+                    <td><time datetime="{{.UpdatedAt.RFC3339}}">{{.UpdatedAt.Display}}</time></td>
+                  </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+        {{else}}
+          <p class="state state--empty">No Backlogs match the current filters.</p>
+        {{end}}
+      </section>
+
+      <p class="client-status" data-client-status role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

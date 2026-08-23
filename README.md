@@ -1,8 +1,8 @@
 # Agent Backlog
 
-Agent Backlogは、ユーザーから受けた大きな依頼をEpicとして登録し、エージェントが実行単位へ分解したBacklogをローカルで管理するためのCLIです。
+Agent Backlogは、ユーザーから受けた大きな依頼をEpicとして登録し、エージェントが実行単位へ分解したBacklogをローカルで管理するCLIです。SQLiteを正本とし、変更履歴をappend-only eventとして保存します。
 
-現在は設計書とGoプロジェクトのPhase 0雛形を整備しています。実際のSQLite管理やBacklog操作はこれから実装します。
+MVPでは、Epic/Backlog管理、依存関係、ライフサイクル、read-only SQL query、ローカルWeb可視化を提供します。更新操作はCLIに限定し、Web UIは読み取り専用です。
 
 ## 設計
 
@@ -37,15 +37,23 @@ bin/backlog version --json
 
 `make check` はFormatter、Lint、`go vet`、通常テスト、race detector付きテストを実行します。
 
-## 現在のCLI
+## CLI
 
 ```bash
 backlog version
 backlog version --json
-backlog init
+backlog init [--root <dir>]
+backlog epic create --title "認証対応" --json
+backlog create --epic 1 --title "API調査" --actor researcher --json
+backlog start 1 --actor researcher --json
+backlog complete 1 --actor researcher --json
+backlog query 'SELECT * FROM v_backlogs' --json
+backlog serve
 ```
 
-`version` は実装済みです。`init` はPhase 0のプレースホルダーで、DB初期化は未実装です。
+`--json`、`--format table|json|jsonl|csv`、`--db <path>`を利用できます。`actionable`と`blocked`はdependencyから導出されます。
+
+任意SQLはread-only接続で実行され、`SELECT`または`WITH`で始まる単一statementだけが許可されます。
 
 ## パッケージ構成
 

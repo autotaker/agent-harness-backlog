@@ -2,7 +2,7 @@ SHELL := /bin/sh
 
 GO ?= go
 GOFMT ?= gofmt
-GOLANGCI_LINT ?= golangci-lint
+GOLANGCI_LINT ?= $(GO) tool github.com/golangci/golangci-lint/cmd/golangci-lint
 
 BINARY ?= bin/backlog
 VERSION ?= dev
@@ -38,7 +38,6 @@ fmt-check:
 	fi
 
 lint:
-	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { echo "$(GOLANGCI_LINT) is required for lint" >&2; exit 127; }
 	@$(GOLANGCI_LINT) run ./...
 
 vet:

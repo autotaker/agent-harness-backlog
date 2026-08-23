@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{.Title}} - Agent Backlog</title>
+    <link rel="stylesheet" href="/static/app.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <main id="main-content" class="page-container error-page">
+      <p class="eyebrow">Agent Backlog</p>
+      <h1>{{.Title}}</h1>
+      <p class="state state--error">{{.Message}}</p>
+      <p><a class="button button--secondary" href="{{.BackURL}}">Back to dashboard</a></p>
+    </main>
+  </body>
+</html>

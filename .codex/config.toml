@@ -1,6 +1,31 @@
-# Project-scoped Codex subagent registry.
+# Project-scoped Codex permission profile and subagent registry.
 # The invoking root session is intentionally not assigned a model here; it uses
 # the model selected by the user or the caller's active profile.
+
+default_permissions = "agent-backlog-dev"
+approval_policy = "on-request"
+
+[features]
+network_proxy = true
+
+[permissions.agent-backlog-dev]
+description = "Agent Backlog development and acceptance testing."
+extends = ":workspace"
+
+[permissions.agent-backlog-dev.filesystem]
+"~/go/pkg/mod" = "write"
+"~/Library/Caches/go-build" = "write"
+
+[permissions.agent-backlog-dev.network]
+enabled = true
+allow_local_binding = true
+
+[permissions.agent-backlog-dev.network.domains]
+"proxy.golang.org" = "allow"
+"sum.golang.org" = "allow"
+"storage.googleapis.com" = "allow"
+"localhost" = "allow"
+"127.0.0.1" = "allow"
 
 [agents.tech-lead]
 description = "Architecture and high-level implementation planning using Sol/high."
