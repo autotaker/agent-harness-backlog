@@ -4,43 +4,267 @@
 
 ```text
 backlog [global options] <command> [arguments]
+backlog help [<command-path> ...]
+backlog <command-path> --help
+backlog <command-path> -h
 ```
 
-### 全体オプション
+エピック識別子とバックログ識別子は、正の整数と、それぞれ `EP-<id>`、`BL-<id>` の表記を受け付ける。接頭辞の大文字と小文字は区別しない。表形式では接頭辞付き、JSONとSQLでは整数を返す。
+
+本書で実装済みとする経路は、チェックイン済みの `cmd/backlog` と `internal/cli` から到達できる次の経路に限定する。
+
+```text
+help
+version
+init
+epic create
+epic show
+epic list
+epic update
+create
+show
+list
+update
+assign
+unassign
+start
+release
+complete
+cancel
+reopen
+dependency add
+dependency remove
+dependency list
+comment
+events
+query
+serve
+```
+
+設計だけが存在する `migrate`、`doctor`、`backup`、`dependency graph`、`--description-file`、`comment --file`、`query --timeout`、`query --no-truncate`、`serve --open` は未実装である。実装、試験、本書を同じ変更で更新するまで、ルートヘルプへ表示せず、ヘルプ対象のコマンド経路としても解決しない。
+
+## 2. 全体オプションと共通規則
+
+全体オプションの正規の位置は最上位コマンドより前とする。`--format` と `--json` は互換性のため末端コマンドの後にも指定できる。同じ意味の出力オプションを複数指定してはならない。
 
 | オプション | 意味 |
 |---|---|
-| `--db <path>` | データベースファイルを明示 |
-| `--actor <name>` | 更新操作の実行者 |
-| `--format <format>` | `table/json/jsonl/csv` |
+| `--db <path>` | データベースファイルを明示する。`help` と `version` は使用しない |
+| `--actor <name>` | 更新操作の実行者を明示する |
+| `--format <format>` | 出力形式を選ぶ |
 | `--json` | `--format json` の別名 |
-| `--no-color` | 色を無効化 |
-| `--quiet` | 成功メッセージを抑制 |
-| `--verbose` | データベースのパス、スキーマのバージョン、処理時間を `stderr` へ表示 |
+| `--no-color` | 色を無効化する |
+| `--quiet` | 成功メッセージを抑制する。要求したデータは抑制しない |
+| `--verbose` | データベースのパス、スキーマの版、処理時間を `stderr` へ表示する |
 
-データベースの解決順序:
+出力形式の適用範囲は次のとおりとする。
+
+| コマンド群 | 許可形式 |
+|---|---|
+| `help` とヘルプ別名 | 人間向けプレーンテキストだけ |
+| `version` | 既定のプレーンテキスト、またはコマンド固有の `--json` |
+| `init`、エピック、型付きバックログ操作、依存関係、コメント、イベント | `table`、`json` |
+| `query` | `table`、`json`、`jsonl`、`csv` |
+| `serve` | 整形対象となる成功データなし |
+
+適用範囲外の形式は暗黙に別形式へ変換せず、終了値 `2` で拒否する。
+
+### 2.1 データベースの解決
+
+`init`、`help`、`version` を除くデータベース利用コマンドは、次の順で一つのパスを解決する。
 
 1. `--db`
 2. `BACKLOG_DB`
 3. カレントディレクトリから親方向へ `.backlog/backlog.db` を探索
 4. 見つからなければ未初期化エラー
 
-## 2. 管理コマンド
+旧パス `.agent/backlog.db` は探索しない。通常の更新操作は書き込み接続、`query` は別の読み取り専用接続を使う。`serve` が提供するHTTP経路は読み取り専用とする。
+
+`init` は探索しない。`--db` があればそのパスを使い、なければ `--root` のディレクトリ、またはカレントディレクトリの `.backlog/backlog.db` を作成する。
+
+### 2.2 実行者の解決
+
+イベントを生成する更新操作は、次の順で実行者を解決する。
+
+1. コマンド固有の `--actor`
+2. 全体の `--actor`
+3. `BACKLOG_ACTOR`
+4. `user:<OS username>`
+
+`events --actor` は読み取り用の絞り込み条件であり、更新操作の実行者指定ではない。
+
+### 2.3 共通入力制約
+
+| 値 | 制約 |
+|---|---|
+| 題名 | 1〜200文字、空白だけを禁止 |
+| エピックの短い説明 | 0〜500文字 |
+| バックログの説明 | 0〜65,536文字 |
+| 実行者、担当者、作成者 | 1〜128文字、空白だけを禁止 |
+| コメント本文 | 1〜65,536文字、空白だけを禁止 |
+| ライフサイクル理由 | 指定時は0〜2,000文字 |
+| `--if-version <n>` | 正の整数。現在の版と不一致なら競合 |
+
+入力は有効なUTF-8とし、文字数はUnicodeの文字数で数える。
+
+## 3. ヘルプ契約
+
+### 3.1 呼び出し形式と別名
+
+次の各組は同じ本文を返す。
 
 ```bash
-backlog init [--root <dir>]
-backlog migrate
-backlog doctor
-backlog backup --output <path>
-backlog version
+backlog
+backlog help
+backlog --help
+backlog -h
+
+backlog help epic create
+backlog epic create --help
+backlog epic create -h
 ```
 
-- `init` は `<root>/.backlog/backlog.db` を作成する。
-- `.backlog/` がなければ作成する。
-- `doctor` は整合性、外部キー、マイグレーションのチェックサム、イベントの順序番号を検証する。
-- `backup` はSQLiteバックアップAPIまたは `VACUUM INTO` で整合したスナップショットを作る。
+`help` は最上位のメタコマンドであり、後続する空白区切りの語を一つのコマンド経路として解決する。正規形は、ルートでは `backlog help`、それ以外では `backlog help <command-path...>` とする。これにより、空のコマンド経路で表すルート、コマンド群、末端コマンドを一つの構文解析器で一貫して扱える。また、各コマンドの文法ごとに位置引数 `help` を予約する必要がなく、発見しやすい `--help` と `-h` を別名として残せる。`backlog <command-path> help` は非対応とする。
 
-## 3. エピック
+`--help` と `-h` はヘルプ別名であり、ルート、コマンド群、末端コマンドの直後に、通常の引数やコマンド固有オプションを伴わず指定する。`-help`、`-?`、`?`、前方一致、省略名、大文字と小文字を無視した名前解決は提供しない。
+
+全体オプションはコマンド経路より前に構文解析してよいが、ヘルプ処理では値を使用しない。未知の全体オプションと値が欠けた全体オプションは、ヘルプ別名が後続していても入力エラーとする。`--format` または `--json` とヘルプを組み合わせた場合は、人間向けだけという契約を守るため終了値 `2` で拒否する。`--quiet` はヘルプ本文を抑制せず、`--verbose` は診断を追加しない。
+
+### 3.2 コマンド経路の解決
+
+ヘルプ対象のコマンド経路は、登録済みコマンド名との小文字の完全一致で、次の順に解決する。
+
+1. 空の経路はルートヘルプとする。
+2. 各語を現在の登録簿の直接の子コマンドと照合する。
+3. 最後の語がコマンド群なら、子コマンド一覧を含むコマンド群ヘルプを返す。
+4. 最後の語が末端コマンドなら、そのコマンドの完全なヘルプを返す。
+5. 一語でも一致しなければ、未知のコマンド経路として終了値 `2` で失敗する。
+
+`backlog help help` はヘルプ自身の呼び出し形式を説明する。仮想のルートコマンド経路は設けない。`backlog epic delete --help` は `epic` ヘルプへ後退せず、未知のコマンド経路として失敗する。
+
+ヘルプ対象として登録するコマンド経路はルート、`help`、`version`、`init`、`epic` とその4子、`create`、`show`、`list`、`update`、`assign`、`unassign`、5つのライフサイクル操作、`dependency` とその3子、`comment`、`events`、`query`、`serve` とする。
+
+### 3.3 ルートヘルプ
+
+ルートヘルプは基本形、全体オプション、出力形式、終了値への案内と、次の分類をこの順で表示する。各経路へ日本語の一文要約を付ける。未実装コマンドを将来予定として混在させない。
+
+```text
+Help:
+  help
+Project:
+  version
+  init
+Epics:
+  epic create
+  epic show
+  epic list
+  epic update
+Backlogs:
+  create
+  show
+  list
+  update
+  assign
+  unassign
+Lifecycle:
+  start
+  release
+  complete
+  cancel
+  reopen
+Dependencies:
+  dependency add
+  dependency remove
+  dependency list
+History:
+  comment
+  events
+Read-only access:
+  query
+  serve
+```
+
+分類順と分類内の順序は、端末幅、ロケール、登録順、地図の反復順によって変化させない。
+
+### 3.4 コマンド群と末端の本文
+
+コマンド群ヘルプは `Usage`、概要、直接の子コマンド一覧、共通制約、関連コマンド経路を表示する。`epic` は `create`、`show`、`list`、`update`、`dependency` は `add`、`remove`、`list` だけを表示する。
+
+末端ヘルプは次の節を、該当する範囲でこの順に表示する。
+
+1. `Usage`
+2. 概要
+3. `Arguments`
+4. `Options`
+5. 制約
+6. 出力と副作用
+7. `Examples`
+8. 関連コマンド経路
+
+位置引数の必須性と許可形式、オプションの値名、既定値、反復可否、許可値、相互排他、状態前提、版競合、データベースの読み書き、許可出力形式を省略してはならない。例はコピーして実行できる形で一つ以上示す。
+
+本文はUTF-8、改行 `LF`、末尾改行ありの決定的なプレーンテキストとする。端末幅による省略、ページャー、対話入力、色、外部ネットワーク、ロケール別の翻訳を使わない。
+
+### 3.5 出力、終了値、データベース、副作用
+
+正常なヘルプは `stdout` だけへ出力し、`stderr` は空、終了値は `0` とする。引数なしの `backlog` も同じ契約とする。
+
+未知のコマンド経路では `stdout` を空にし、`stderr` の先頭行を次の形にして、終了値 `2` を返す。
+
+```text
+backlog: unknown help topic "epic delete"
+```
+
+候補を付ける場合は、一致した親の登録済み子コマンドだけから決定的に選ぶ。候補の有無で終了値を変えない。
+
+引数なし、`help`、ヘルプ別名、`help` またはヘルプ別名で未知のコマンド経路を指定した場合は、データベースパスの探索、SQLite接続、マイグレーション、ファイル作成、WALまたは共有メモリーファイル作成、ロック取得、イベント追加、HTTP待受を行わない。存在しない、壊れたデータベースや未設定の実行者によって結果を変えてはならない。コマンド経路の解決と本文生成はアプリケーションサービスより前のCLIアダプター内で完結させる。
+
+### 3.6 人間向けだけとする判断
+
+ヘルプは人間向けプレーンテキストだけとし、ヘルプ用JSONは提供しない。目的は、ソースを読めない人間とエージェントが、コマンド、引数、オプション、制約、例を一回のローカル実行で確認できるようにすることであり、決定的で完全なテキストで満たせる。
+
+機械向けヘルプは、既存の業務データ用JSONとは別に、コマンド木、オプション型、制約表現、スキーマ版を公開契約として保守する必要がある。不完全な別契約を作らず、`--json` は既存の成功データとエラーの契約に専念させる。将来追加する場合は、本書とADRでスキーマ、版管理、互換性を先に決める。
+
+### 3.7 実装済み経路の発見と同期
+
+CLIアダプターは、実装済みコマンド経路ごとに次を持つ単一のコマンド登録簿を正本とする。
+
+- 経路、分類、表示順、要約
+- 位置引数の名前、必須性、反復可否、識別子種別
+- オプション名、値名、既定値、許可値、反復可否
+- 相互排他、状態前提、入力制約、データベース利用方式、副作用
+- 許可出力形式、使用例、関連コマンド経路
+- 実行処理への参照
+
+実行経路の解決、通常の引数解析、子一覧、末端ヘルプは同じ登録簿から導出する。`cmd/backlog` と `internal/cli` に別々の静的な使用法文字列を持ってはならない。登録簿に完全なヘルプ情報と実行処理の両方がない末端コマンドは登録できないものとする。
+
+次の条件を双方向に試験する。
+
+- 表示したすべての末端経路は実行できる。
+- 実行できるすべての末端経路はルート一覧と自身のコマンド経路のヘルプに現れる。
+- 表示した公開オプションは解析でき、解析できる公開オプションは表示される。
+- コマンド群の子一覧は登録済みの直接の子だけから導出する。
+- 各経路で `help <command-path>`、`<command-path> --help`、`<command-path> -h` の本文、終了値、出力先が一致する。
+- ヘルプの正常系と異常系がデータベースを開かない。
+- 未実装、試験専用、到達不能な処理は表示されない。
+
+基準値試験を使う場合も、経路集合とオプション集合の一致試験を省略してはならない。
+
+現在の作業場所にある既存実行ファイルは、チェックイン済みソースより豊富なヘルプを表示する場合がある。その実行ファイルは仕様の正本ではなく、表示を転記してはならない。受け入れではチェックイン済みソースから新しくビルドし、第1節の経路集合と一致することを確認する。
+
+## 4. 管理コマンド
+
+```bash
+backlog version [--json]
+backlog [--db <path>] init [--root <dir>]
+```
+
+- `version` はデータベースを使わない。既定では版文字列、`--json` では `version`、`commit`、`build_time` を持つJSON文書を返す。位置引数を受け付けない。
+- `init --root <dir>` の既定はカレントディレクトリである。`--db` があれば作成先を上書きする。
+- `init` は既存の正しいデータベースを削除せず、表形式ではパス、JSONでは `db` と `initialized` を返す。
+- `migrate`、`doctor`、`backup` は段階6まで表示しない。
+
+## 5. エピック
 
 ```bash
 backlog epic create --title <title> [--short-description <text>]
@@ -49,174 +273,168 @@ backlog epic list
 backlog epic update <epic-id> [--title <title>] [--short-description <text>]
 ```
 
-例:
+- `epic create` は `--title` が必須で、短い説明は任意とする。
+- `epic show` は一件を返し、存在しなければ終了値 `3` とする。
+- `epic list` は識別子の昇順で返す。
+- `epic update` は指定した項目だけを変更する。空文字の短い説明を指定できる。同じ値なら成功し、値を変えない。
+- エピック操作はバックログイベントと版を変更しない。
+
+## 6. バックログの作成と読み取り
 
 ```bash
-backlog epic create \
-  --title "認証機能を追加する" \
-  --short-description "ユーザー依頼を実装単位へ分解する"
-```
-
-## 4. バックログ作成・取得
-
-```bash
-backlog create \
-  --epic <epic-id> \
-  --title <title> \
-  [--description <text> | --description-file <path|->] \
-  [--assignee <name>]
-
+backlog create --epic <epic-id> --title <title>
+  [--description <text>] [--assignee <name>] [--actor <name>]
 backlog show <backlog-id>
 backlog list [filters]
 ```
 
-### 一覧の絞り込み条件
+`create` の `--epic` と `--title` は必須である。`--description` の既定は空文字、`--assignee` は任意とする。新しいバックログは `open`、版 `1` で作成し、連番 `1` の `created` イベントを同じトランザクションで追加する。
+
+`show` は現在の一件と導出した着手可否を返す。
+
+`list` の絞り込み条件は次のとおりである。
 
 | オプション | 意味 |
 |---|---|
-| `--epic <id>` | エピックで絞る |
-| `--status <status>` | 複数指定可 |
+| `--epic <epic-id>` | エピックで絞る |
+| `--status <status>` | `open`、`in_progress`、`done`、`cancelled`。複数回指定可 |
 | `--assignee <name>` | 担当者で絞る |
-| `--unassigned` | 未割当だけ |
-| `--actionable` | `actionable` だけ |
-| `--blocked` | `blocked` だけ |
-| `--active` | `open/in_progress` の別名 |
+| `--unassigned` | 未割り当てだけ |
+| `--actionable` | 着手可能だけ |
+| `--blocked` | 依存待ちだけ |
+| `--active` | `open` または `in_progress` だけ |
 
-既定の並び順は `epic_id ASC, status rank, id ASC` とする。
+`--actionable` と `--blocked` は相互排他とする。反復した `--status` は論理和、異なる種類の条件は論理積で適用する。並び順は `epic_id ASC`、状態順位 `open`、`in_progress`、`done`、`cancelled`、`id ASC` とする。
 
-## 5. メタデータ更新
-
-```bash
-backlog update <id> \
-  [--title <title>] \
-  [--description <text> | --description-file <path|->] \
-  [--epic <epic-id>] \
-  [--if-version <n>]
-```
-
-- `title`/`description` は一つの `metadata_changed` イベントへまとめる。
-- エピック変更は依存関係がない `open` バックログだけに許可する。
-
-## 6. 担当者
+## 7. メタデータと担当者
 
 ```bash
-backlog assign <id> <assignee> [--if-version <n>]
-backlog unassign <id> [--if-version <n>]
+backlog update <backlog-id>
+  [--title <title>] [--description <text>] [--epic <epic-id>]
+  [--actor <name>] [--if-version <n>]
+backlog assign <backlog-id> <assignee> [--actor <name>] [--if-version <n>]
+backlog assign <backlog-id> --assignee <name> [--actor <name>] [--if-version <n>]
+backlog unassign <backlog-id> [--actor <name>] [--if-version <n>]
 ```
 
-## 7. ライフサイクル
+- 題名と説明の変更は一つの `metadata_changed` イベントへまとめる。
+- エピック変更とメタデータ変更を同時に行う場合は、`epic_changed`、`metadata_changed` の順とする。
+- エピック変更は `open` で、入力側と出力側の依存関係がない場合だけ許可する。
+- 終端状態でも題名と説明は訂正できる。
+- 現在のCLIでは空文字の `--description` を変更指定として表現できない。実装するまでヘルプに逆の説明を載せない。
+- `assign` の位置引数と `--assignee` は同じ意味で、同時指定を拒否する。
+- 終端状態では担当者を変更できない。
+- 同じ値への変更は成功し、イベントと版を変更しない。担当者変更は `assigned` イベントを追加する。
+
+## 8. ライフサイクル
 
 ```bash
-backlog start <id> [--if-version <n>]
-backlog release <id> [--unassign] [--reason <text>] [--if-version <n>]
-backlog complete <id> [--reason <text>] [--if-version <n>]
-backlog cancel <id> [--reason <text>] [--if-version <n>]
-backlog reopen <id> [--reason <text>] [--if-version <n>]
+backlog start <backlog-id> [--actor <name>] [--if-version <n>]
+backlog release <backlog-id> [--unassign] [--reason <text>] [--actor <name>] [--if-version <n>]
+backlog complete <backlog-id> [--reason <text>] [--actor <name>] [--if-version <n>]
+backlog cancel <backlog-id> [--reason <text>] [--actor <name>] [--if-version <n>]
+backlog reopen <backlog-id> [--reason <text>] [--actor <name>] [--if-version <n>]
 ```
 
-- `start` は依存関係が未充足のときに失敗する。
-- `start` は担当者が `NULL` なら実行者を設定する。
-- `start` は他の実行者へ割り当て済みなら競合エラーとする。
+| 操作 | 前状態 | 後状態 | 条件 |
+|---|---|---|---|
+| `start` | `open` | `in_progress` | 依存先がすべて `done`。担当者があれば実行者と一致 |
+| `release` | `in_progress` | `open` | `--unassign` のときだけ担当解除 |
+| `complete` | `in_progress` | `done` | `closed_at` を設定 |
+| `cancel` | `open` または `in_progress` | `cancelled` | `closed_at` を設定 |
+| `reopen` | `done` または `cancelled` | `open` | `closed_at` を消去 |
 
-## 8. 依存関係
+`start` で未割り当てなら `assigned`、`status_changed` の順に追加する。`release --unassign` は `status_changed` の後に `assigned` を追加する。`--reason` は `release`、`complete`、`cancel`、`reopen` だけ、`--unassign` は `release` だけで受け付ける。
+
+## 9. 依存関係
 
 ```bash
-backlog dependency add <id> --on <dependency-id> [--if-version <n>]
-backlog dependency remove <id> --on <dependency-id> [--if-version <n>]
-backlog dependency list <id>
-backlog dependency graph --epic <epic-id> [--format mermaid|json]
+backlog dependency add <backlog-id> --on <dependency-id> [--actor <name>] [--if-version <n>]
+backlog dependency remove <backlog-id> --on <dependency-id> [--actor <name>] [--if-version <n>]
+backlog dependency list <backlog-id>
 ```
 
-`graph --format mermaid` は可視化・デバッグ用であり、ウェブ画面の必須実装には含めない。
+- 追加と削除は対象が `open` の場合だけ許可する。
+- 追加は同一エピック内に限定し、自己依存、循環、`cancelled` の依存先、重複を拒否する。
+- 削除は既存の辺だけを対象とする。
+- 追加と削除は `dependency_added`、`dependency_removed` イベントを追加する。
+- `list` は依存先の状態と充足状態を含め、依存先識別子の昇順で返す。
+- `dependency graph` は表示しない。
 
-## 9. コメントとイベント
+## 10. コメントとイベント
 
 ```bash
-backlog comment <id> <body> [--kind note|progress|decision|warning]
-backlog comment <id> --file <path|-> [--kind ...]
-
-backlog events [<id>] \
-  [--epic <epic-id>] \
-  [--type <event-type>] \
-  [--actor <actor>] \
-  [--since <timestamp>] \
-  [--until <timestamp>]
+backlog comment <backlog-id> <body>
+  [--kind note|progress|decision|warning] [--actor <name>] [--if-version <n>]
+backlog events
+  [--epic <epic-id>] [--backlog <backlog-id>] [--type <event-type>]
+  [--actor <actor>] [--since <timestamp>] [--until <timestamp>]
 ```
 
-## 10. SQLクエリー
+`comment` はUTF-8のプレーンテキストを終端状態にも追加できる。`--kind` を省略した場合は種別なしとし、`commented` イベントを一件追加する。ファイルまたは標準入力から本文を読む機能は表示しない。
+
+`events` の条件は論理積で適用する。`--since` は指定時刻以上、`--until` は指定時刻以下を含む。時刻は協定世界時の `RFC 3339` 文字列とする。並び順は `occurred_at ASC, id ASC` とする。位置引数は受け付けない。
+
+現在生成するイベント種別は `created`、`status_changed`、`assigned`、`epic_changed`、`metadata_changed`、`dependency_added`、`dependency_removed`、`commented` である。
+
+## 11. SQLクエリー
 
 ```bash
-backlog query '<select-or-with-statement>' [--format <format>]
-backlog query --file <path|-> [--format <format>]
+backlog query '<select-or-with-statement>' [query options]
+backlog query --sql '<select-or-with-statement>' [query options]
+backlog query --file <path> [query options]
 ```
 
-詳細は [SQLクエリー仕様](07-query-spec.md) を参照する。
+| オプション | 意味 |
+|---|---|
+| `--sql <statement>` | SQL文を明示する |
+| `--file <path>` | SQL文をファイルから読む。`-` による標準入力は未実装 |
+| `--max-rows <n>` | 最大行数。正の整数、または上限なしの `0` |
+| `--db <path>` | このクエリーのデータベースを明示する |
+| `--format <format>` | 出力形式。`table`、`json`、`jsonl`、`csv` を許可し、既定は `table` |
+| `--json` | `--format json` の別名 |
 
-## 11. ウェブ画面
+位置引数、`--sql`、`--file` は一つだけ指定する。ファイル読み取り失敗は終了値 `2`、SQLの検証または実行失敗は終了値 `6` とする。
+
+詳細は [SQLクエリー仕様](07-query-spec.md) に従う。一回につき一つの `SELECT` または `WITH` 文だけを受け付け、SQLコメント、複文、更新文、データ定義文、`PRAGMA`、`ATTACH`、`DETACH` を拒否する。URIの読み取り専用接続と `PRAGMA query_only = ON` を使い、拡張機能の読み込みを無効化する。
+
+`--max-rows` で切り詰めた場合も有効な出力を閉じ、`stderr` へ `QUERY_TRUNCATED` を出す。重複する列名を拒否し、暗黙の行数上限は設けない。ヘルプは公開ビュー `v_epics`、`v_backlogs`、`v_backlog_dependencies`、`v_backlog_events` を案内する。
+
+## 12. ウェブ画面
 
 ```bash
-backlog serve [--addr 127.0.0.1:4783] [--open]
+backlog serve [--addr 127.0.0.1:4783]
 ```
 
-## 12. `stdout` / `stderr`
+- `--addr` の既定値は `127.0.0.1:4783` とする。
+- ループバック以外への待受を拒否する。
+- 起動先を `stderr` へ表示し、停止されるまで継続する。
+- HTTPは `GET` だけを提供し、更新操作の経路を追加しない。
+- `--open` は未実装であり表示しない。
 
-- 成功データは `stdout`。
-- 警告、診断、エラーは `stderr`。
-- `--format json` の成功結果は `stdout` へJSON文書を一つだけ出す。更新操作の結果の `events` は常に配列とする。
-- JSONモードのエラーは `stderr` へJSONエラーオブジェクトを一つ出す。
+## 13. 出力と終了値
 
-成功例:
-
-```json
-{
-  "backlog": {
-    "id": 42,
-    "epic_id": 3,
-    "title": "OAuth認証を実装する",
-    "status": "in_progress",
-    "availability": null,
-    "assignee": "worker-1",
-    "version": 5
-  },
-  "events": [
-    {
-      "id": 102,
-      "sequence": 4,
-      "event_type": "assigned"
-    },
-    {
-      "id": 103,
-      "sequence": 5,
-      "event_type": "status_changed"
-    }
-  ]
-}
-```
-
-エラー例:
-
-```json
-{
-  "error": {
-    "code": "DEPENDENCIES_UNSATISFIED",
-    "message": "backlog 42 has unfinished dependencies",
-    "details": {
-      "backlog_id": 42,
-      "dependency_ids": [17, 18]
-    }
-  }
-}
-```
-
-## 13. 終了コード
+- 成功データは `stdout`、警告、診断、エラーは `stderr` へ出力する。
+- `--format json` の成功結果は `stdout` へJSON文書を一つだけ出す。更新結果の `events` は常に配列とする。
+- JSONモードのエラーは `stderr` へJSONエラーオブジェクトを一つ出し、`stdout` は空にする。
+- JSONLとカンマ区切り形式は `query` だけで提供する。
+- ヘルプは第3節の人間向け契約に従い、業務データ用JSON契約へ含めない。
 
 | 終了値 | 意味 |
 |---:|---|
-| 0 | 成功 |
-| 2 | 引数・入力検証エラー |
+| 0 | 成功。正常なヘルプを含む |
+| 2 | 引数・入力検証エラー、未知のコマンド経路、ヘルプと出力形式の競合 |
 | 3 | 対象が存在しない |
-| 4 | `version`・`assignee` 競合 |
+| 4 | `version` または担当者の競合 |
 | 5 | 状態遷移・依存関係の前提条件違反 |
 | 6 | データベース・SQL実行エラー |
-| 7 | スキーマのマイグレーション不整合 |
-| 8 | 整合性検査失敗 |
+| 7 | スキーマのマイグレーション不整合。将来の運用コマンド用 |
+| 8 | 整合性検査失敗。将来の `doctor` 用 |
+
+## 14. 文書、ADR、実装計画の同期
+
+コマンド、位置引数、公開オプション、既定値、許可値、制約、出力、副作用を変更する場合は、同じ変更で本書と第3.7節の登録簿を更新する。実装だけ、ヘルプだけ、設計書だけを先行させてはならない。
+
+この判断はCLIアダプターの既存責務内にあり、新しい永続データ、公開SQLビュー、イベントスキーマ、セキュリティ境界を追加しないため、現在のADRの追加または変更は不要である。将来、機械向けヘルプの公開スキーマを追加する場合はADRを先に作成する。
+
+[CLIヘルプ実装計画](../impl-plan/05-5-cli-help.md)は、段階5完了後かつ段階6より前の作業として、単一登録簿、`help`、`--help`、`-h`、データベース無接続、経路集合とオプション集合の同期試験を定める。段階6の未実装コマンドを、このヘルプ実装だけを理由に実装済みへ移してはならない。

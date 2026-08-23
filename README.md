@@ -9,7 +9,7 @@ Agent Backlogは、ユーザーから受けた大きな依頼をエピックと�
 - [設計書一覧](docs/design/README.md)
 - [ADR一覧](docs/adr/README.md)
 - [開発ガイドライン](docs/guidelines/README.md)
-- [実装計画](docs/design/12-implementation-plan.md)
+- [実装計画](docs/impl-plan/README.md)
 
 主な設計方針:
 

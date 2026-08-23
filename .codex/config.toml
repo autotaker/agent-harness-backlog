@@ -8,13 +8,23 @@ approval_policy = "on-request"
 [features]
 network_proxy = true
 
+[shell_environment_policy]
+# Keep standard command discovery while excluding unrelated launcher variables.
+inherit = "core"
+# Preserve Codex's default KEY/SECRET/TOKEN filtering for inherited variables.
+ignore_default_excludes = false
+
+[shell_environment_policy.filters]
+"AWS_*" = "exclude"
+"AZURE_*" = "exclude"
+"GH_TOKEN" = "exclude"
+"GITHUB_TOKEN" = "exclude"
+"NPM_TOKEN" = "exclude"
+
 [permissions.agent-backlog-peer]
 description = "Shared-workspace artifact ownership for peer Agent Backlog roles."
 extends = ":workspace"
-
-[permissions.agent-backlog-peer.filesystem]
-"~/go/pkg/mod" = "write"
-"~/Library/Caches/go-build" = "write"
+# Machine-specific cache grants are layered from the user's Codex config.
 
 [permissions.agent-backlog-peer.network]
 enabled = true

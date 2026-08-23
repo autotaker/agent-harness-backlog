@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,12 +31,16 @@ func (e *ExitError) Error() string { return e.Err.Error() }
 func (e *ExitError) Unwrap() error { return e.Err }
 
 type config struct {
-	db      string
-	actor   string
-	format  output.Format
-	verbose bool
-	quiet   bool
-	noColor bool
+	db                string
+	actor             string
+	format            output.Format
+	formatSet         bool
+	formatOptionSet   bool
+	jsonOptionSet     bool
+	outputOptionCount int
+	verbose           bool
+	quiet             bool
+	noColor           bool
 }
 
 const (
@@ -45,16 +48,32 @@ const (
 	defaultDBFilename = "backlog.db"
 )
 
+type commandExecution struct {
+	ctx     context.Context
+	cfg     config
+	stdout  io.Writer
+	stderr  io.Writer
+	command *commandDefinition
+	service *app.Service
+	store   *sqlite.Store
+	version VersionInfo
+}
+
 // Run executes one CLI command. Successful data is written to stdout and
 // diagnostics are written to stderr.
 func Run(args []string, stdout, stderr io.Writer) error {
+	return RunWithVersion(args, stdout, stderr, VersionInfo{
+		Version:   "dev",
+		Commit:    "unknown",
+		BuildTime: "unknown",
+	})
+}
+
+// RunWithVersion executes one CLI command with linker-provided build metadata.
+func RunWithVersion(args []string, stdout, stderr io.Writer, version VersionInfo) error {
 	cfg, rest, err := parseGlobal(args)
 	if err != nil {
 		return exit(2, err)
-	}
-	if len(rest) == 0 {
-		_, _ = io.WriteString(stdout, usage)
-		return nil
 	}
 	cfg, rest, err = extractOutputFlags(rest, cfg)
 	if err != nil {
@@ -63,49 +82,69 @@ func Run(args []string, stdout, stderr io.Writer) error {
 	if cfg.format == "" {
 		cfg.format = output.FormatTable
 	}
-	if rest[0] == "init" {
-		return runInit(rest[1:], cfg, stdout)
+	if len(rest) == 0 {
+		return runHelpPath(nil, cfg, stdout)
 	}
-	if rest[0] == "serve" {
-		return runServe(rest[1:], cfg, stderr)
+	if rest[0] == "help" {
+		if len(rest) >= 2 && (rest[len(rest)-1] == "--help" || rest[len(rest)-1] == "-h") {
+			path := rest[1 : len(rest)-1]
+			if len(path) == 0 {
+				path = []string{"help"}
+			}
+			return runHelpPath(path, cfg, stdout)
+		}
+		return runHelpPath(rest[1:], cfg, stdout)
 	}
-	ctx := context.Background()
-	if rest[0] == "query" {
-		return runQuery(ctx, rest[1:], cfg, stdout, stderr)
+	if rest[0] == "--help" || rest[0] == "-h" {
+		if len(rest) != 1 {
+			return exit(2, errors.New("root help aliases do not accept arguments"))
+		}
+		return runHelpPath(nil, cfg, stdout)
 	}
-	store, service, closeFn, err := openService(cfg, false)
-	if err != nil {
-		return exit(6, err)
+	for index, arg := range rest {
+		if arg != "--help" && arg != "-h" {
+			continue
+		}
+		if index != len(rest)-1 {
+			return exit(2, errors.New("help aliases must be the final argument"))
+		}
+		return runHelpPath(rest[:index], cfg, stdout)
 	}
-	defer closeFn()
-	_ = store
-	if cfg.verbose {
-		_, _ = fmt.Fprintf(stderr, "db: %s\n", databasePath(cfg.db))
+
+	command, commandArgs, ok := commands().executable(rest)
+	if !ok {
+		if command == commands().root {
+			return exit(2, fmt.Errorf("unknown command %q", rest[0]))
+		}
+		return exit(2, fmt.Errorf("unknown command %q", rest[len(rest)-1]))
 	}
-	switch rest[0] {
-	case "epic":
-		return runEpic(ctx, service, rest[1:], cfg, stdout)
-	case "create":
-		return runCreateBacklog(ctx, service, rest[1:], cfg, stdout)
-	case "show":
-		return runShow(ctx, service, rest[1:], cfg, stdout)
-	case "list":
-		return runList(ctx, service, rest[1:], cfg, stdout)
-	case "update":
-		return runUpdateBacklog(ctx, service, rest[1:], cfg, stdout)
-	case "assign", "unassign":
-		return runAssign(ctx, service, rest[0], rest[1:], cfg, stdout)
-	case "start", "release", "complete", "cancel", "reopen":
-		return runLifecycle(ctx, service, rest[0], rest[1:], cfg, stdout)
-	case "dependency":
-		return runDependency(ctx, service, rest[1:], cfg, stdout)
-	case "comment":
-		return runComment(ctx, service, rest[1:], cfg, stdout)
-	case "events":
-		return runEvents(ctx, service, rest[1:], cfg, stdout)
-	default:
-		return exit(2, fmt.Errorf("unknown command %q\n\n%s", rest[0], usage))
+	if command.kind != commandLeaf {
+		return exit(2, fmt.Errorf("%s requires a subcommand", strings.Join(command.path, " ")))
 	}
+	execution := &commandExecution{
+		ctx:     context.Background(),
+		cfg:     cfg,
+		stdout:  stdout,
+		stderr:  stderr,
+		command: command,
+		version: version,
+	}
+	if command.database == databaseWriter {
+		store, service, closeFn, openErr := openService(cfg, false)
+		if openErr != nil {
+			return exit(6, openErr)
+		}
+		defer closeFn()
+		execution.store = store
+		execution.service = service
+		if cfg.verbose {
+			_, _ = fmt.Fprintf(stderr, "db: %s\n", databasePath(cfg.db))
+		}
+	}
+	if command.runner == nil {
+		return exit(2, fmt.Errorf("command %q is not executable", strings.Join(command.path, " ")))
+	}
+	return command.runner(execution, commandArgs)
 }
 
 func extractOutputFlags(args []string, cfg config) (config, []string, error) {
@@ -114,15 +153,21 @@ func extractOutputFlags(args []string, cfg config) (config, []string, error) {
 		arg := args[index]
 		switch {
 		case arg == "--json":
-			cfg.format = output.FormatJSON
+			if err := setOutputFormat(&cfg, "json", true); err != nil {
+				return cfg, nil, err
+			}
 		case arg == "--format":
-			if index+1 >= len(args) {
+			if index+1 >= len(args) || strings.HasPrefix(args[index+1], "-") {
 				return cfg, nil, errors.New("option --format requires a value")
 			}
-			cfg.format = output.Format(args[index+1])
+			if err := setOutputFormat(&cfg, args[index+1], false); err != nil {
+				return cfg, nil, err
+			}
 			index++
 		case strings.HasPrefix(arg, "--format="):
-			cfg.format = output.Format(strings.TrimPrefix(arg, "--format="))
+			if err := setOutputFormat(&cfg, strings.TrimPrefix(arg, "--format="), false); err != nil {
+				return cfg, nil, err
+			}
 		default:
 			filtered = append(filtered, arg)
 		}
@@ -133,6 +178,9 @@ func extractOutputFlags(args []string, cfg config) (config, []string, error) {
 func parseGlobal(args []string) (config, []string, error) {
 	cfg := config{}
 	for len(args) > 0 {
+		if args[0] == "--help" || args[0] == "-h" {
+			break
+		}
 		if !strings.HasPrefix(args[0], "-") || args[0] == "-" {
 			break
 		}
@@ -140,23 +188,14 @@ func parseGlobal(args []string) (config, []string, error) {
 		if err != nil {
 			return cfg, nil, err
 		}
-		switch name {
-		case "db":
-			cfg.db = value
-		case "actor":
-			cfg.actor = value
-		case "format":
-			cfg.format = output.Format(value)
-		case "json":
-			cfg.format = output.FormatJSON
-		case "verbose":
-			cfg.verbose = true
-		case "quiet":
-			cfg.quiet = true
-		case "no-color":
-			cfg.noColor = true
-		default:
+		definition, ok := commands().globalOption(name)
+		if !ok {
 			return cfg, nil, fmt.Errorf("unknown global option %q", name)
+		}
+		if definition.applyGlobal != nil {
+			if err := definition.applyGlobal(&cfg, value); err != nil {
+				return cfg, nil, err
+			}
 		}
 		args = args[consumed:]
 	}
@@ -173,9 +212,10 @@ func option(args []string, index int) (string, string, int, error) {
 		return parts[0], parts[1], 1, nil
 	}
 	name := arg
-	needsValue := name == "db" || name == "actor" || name == "format"
+	definition, known := commands().globalOption(name)
+	needsValue := known && definition.kind != optionBool
 	if needsValue {
-		if index+1 >= len(args) {
+		if index+1 >= len(args) || strings.HasPrefix(args[index+1], "-") {
 			return "", "", 0, fmt.Errorf("option --%s requires a value", name)
 		}
 		return name, args[index+1], 2, nil
@@ -195,9 +235,30 @@ func validateFormat(format output.Format) error {
 	}
 }
 
+func setOutputFormat(cfg *config, value string, jsonAlias bool) error {
+	if cfg.outputOptionCount > 0 {
+		return errors.New("multiple output options are not allowed")
+	}
+	if value == "" {
+		return errors.New("unsupported format \"\"")
+	}
+	if err := validateFormat(output.Format(value)); err != nil {
+		return err
+	}
+	cfg.format = output.Format(value)
+	cfg.formatSet = true
+	cfg.outputOptionCount++
+	if jsonAlias {
+		cfg.jsonOptionSet = true
+	} else {
+		cfg.formatOptionSet = true
+	}
+	return nil
+}
+
 func runInit(args []string, cfg config, stdout io.Writer) error {
-	fs := newFlagSet("init")
-	root := fs.String("root", ".", "project root")
+	fs := newFlagSet("init", cfg)
+	root := fs.String("root")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -281,9 +342,9 @@ func runEpic(ctx context.Context, service *app.Service, args []string, cfg confi
 	}
 	switch args[0] {
 	case "create":
-		fs := newFlagSet("epic create")
-		title := fs.String("title", "", "title")
-		desc := fs.String("short-description", "", "short description")
+		fs := newFlagSet("epic create", cfg)
+		title := fs.String("title")
+		desc := fs.String("short-description")
 		if err := fs.Parse(args[1:]); err != nil {
 			return exit(2, err)
 		}
@@ -326,9 +387,9 @@ func runEpic(ctx context.Context, service *app.Service, args []string, cfg confi
 		if err != nil {
 			return exit(2, err)
 		}
-		fs := newFlagSet("epic update")
-		title := fs.String("title", "", "title")
-		desc := fs.String("short-description", "", "short description")
+		fs := newFlagSet("epic update", cfg)
+		title := fs.String("title")
+		desc := fs.String("short-description")
 		if err := fs.Parse(args[2:]); err != nil {
 			return exit(2, err)
 		}
@@ -348,12 +409,12 @@ func runEpic(ctx context.Context, service *app.Service, args []string, cfg confi
 }
 
 func runCreateBacklog(ctx context.Context, service *app.Service, args []string, cfg config, stdout io.Writer) error {
-	fs := newFlagSet("create")
-	epic := fs.String("epic", "", "Epic id")
-	title := fs.String("title", "", "title")
-	description := fs.String("description", "", "description")
-	actor := fs.String("actor", cfg.actor, "actor")
-	assignee := fs.String("assignee", "", "assignee")
+	fs := newFlagSet("create", cfg)
+	epic := fs.String("epic")
+	title := fs.String("title")
+	description := fs.String("description")
+	actor := fs.String("actor")
+	assignee := fs.String("assignee")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -392,15 +453,14 @@ func runShow(ctx context.Context, service *app.Service, args []string, cfg confi
 }
 
 func runList(ctx context.Context, service *app.Service, args []string, cfg config, stdout io.Writer) error {
-	fs := newFlagSet("list")
-	epic := fs.String("epic", "", "Epic id")
-	status := multiFlag{}
-	fs.Var(&status, "status", "status")
-	assignee := fs.String("assignee", "", "assignee")
-	unassigned := fs.Bool("unassigned", false, "unassigned only")
-	actionable := fs.Bool("actionable", false, "actionable only")
-	blocked := fs.Bool("blocked", false, "blocked only")
-	active := fs.Bool("active", false, "active only")
+	fs := newFlagSet("list", cfg)
+	epic := fs.String("epic")
+	status := fs.Multi("status")
+	assignee := fs.String("assignee")
+	unassigned := fs.Bool("unassigned")
+	actionable := fs.Bool("actionable")
+	blocked := fs.Bool("blocked")
+	active := fs.Bool("active")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -444,12 +504,12 @@ func runUpdateBacklog(ctx context.Context, service *app.Service, args []string, 
 	if err != nil {
 		return exit(2, err)
 	}
-	fs := newFlagSet("update")
-	title := fs.String("title", "", "title")
-	desc := fs.String("description", "", "description")
-	epic := fs.String("epic", "", "Epic id")
-	actor := fs.String("actor", cfg.actor, "actor")
-	version := fs.Int64("if-version", 0, "expected version")
+	fs := newFlagSet("update", cfg)
+	title := fs.String("title")
+	desc := fs.String("description")
+	epic := fs.String("epic")
+	actor := fs.String("actor")
+	version := fs.Int64("if-version")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exit(2, err)
 	}
@@ -489,11 +549,17 @@ func runAssign(ctx context.Context, service *app.Service, command string, args [
 	if err != nil {
 		return exit(2, err)
 	}
-	fs := newFlagSet(command)
-	actor := fs.String("actor", cfg.actor, "actor")
-	version := fs.Int64("if-version", 0, "expected version")
-	assignee := fs.String("assignee", "", "assignee")
+	fs := newFlagSet(command, cfg)
+	actor := fs.String("actor")
+	version := fs.Int64("if-version")
+	var assignee *string
+	if fs.Lookup("assignee") != nil {
+		assignee = fs.String("assignee")
+	}
 	if command == "assign" && len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+		if assignee == nil {
+			return exit(2, errors.New("assign does not accept a positional assignee"))
+		}
 		assignee = &args[1]
 		args = args[:1]
 	}
@@ -510,7 +576,7 @@ func runAssign(ctx context.Context, service *app.Service, command string, args [
 	}
 	var result app.MutationResult
 	if command == "assign" {
-		if *assignee == "" {
+		if assignee == nil || *assignee == "" {
 			return exit(2, errors.New("assign requires an assignee"))
 		}
 		result, err = service.Assign(ctx, app.AssignInput{BacklogID: id, Actor: resolved, Assignee: *assignee, IfVersion: ver})
@@ -531,11 +597,17 @@ func runLifecycle(ctx context.Context, service *app.Service, command string, arg
 	if err != nil {
 		return exit(2, err)
 	}
-	fs := newFlagSet(command)
-	actor := fs.String("actor", cfg.actor, "actor")
-	reason := fs.String("reason", "", "reason")
-	version := fs.Int64("if-version", 0, "expected version")
-	unassign := fs.Bool("unassign", false, "unassign on release")
+	fs := newFlagSet(command, cfg)
+	actor := fs.String("actor")
+	version := fs.Int64("if-version")
+	var reason *string
+	if fs.Lookup("reason") != nil {
+		reason = fs.String("reason")
+	}
+	var unassign *bool
+	if fs.Lookup("unassign") != nil {
+		unassign = fs.Bool("unassign")
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return exit(2, err)
 	}
@@ -547,8 +619,11 @@ func runLifecycle(ctx context.Context, service *app.Service, command string, arg
 	if *version > 0 {
 		ver = version
 	}
-	input := app.LifecycleInput{BacklogID: id, Actor: resolved, IfVersion: ver, Unassign: *unassign}
-	if *reason != "" {
+	input := app.LifecycleInput{BacklogID: id, Actor: resolved, IfVersion: ver}
+	if unassign != nil {
+		input.Unassign = *unassign
+	}
+	if reason != nil && *reason != "" {
 		input.Reason = reason
 	}
 	var result app.MutationResult
@@ -596,10 +671,10 @@ func runDependency(ctx context.Context, service *app.Service, args []string, cfg
 	if err != nil {
 		return exit(2, err)
 	}
-	fs := newFlagSet("dependency")
-	on := fs.String("on", "", "dependency id")
-	actor := fs.String("actor", cfg.actor, "actor")
-	version := fs.Int64("if-version", 0, "expected version")
+	fs := newFlagSet("dependency "+command, cfg)
+	on := fs.String("on")
+	actor := fs.String("actor")
+	version := fs.Int64("if-version")
 	if err := fs.Parse(args[2:]); err != nil {
 		return exit(2, err)
 	}
@@ -639,10 +714,10 @@ func runComment(ctx context.Context, service *app.Service, args []string, cfg co
 		return exit(2, err)
 	}
 	body := args[1]
-	fs := newFlagSet("comment")
-	actor := fs.String("actor", cfg.actor, "actor")
-	kind := fs.String("kind", "", "kind")
-	version := fs.Int64("if-version", 0, "expected version")
+	fs := newFlagSet("comment", cfg)
+	actor := fs.String("actor")
+	kind := fs.String("kind")
+	version := fs.Int64("if-version")
 	if err := fs.Parse(args[2:]); err != nil {
 		return exit(2, err)
 	}
@@ -667,13 +742,13 @@ func runComment(ctx context.Context, service *app.Service, args []string, cfg co
 }
 
 func runEvents(ctx context.Context, service *app.Service, args []string, cfg config, stdout io.Writer) error {
-	fs := newFlagSet("events")
-	epic := fs.String("epic", "", "Epic id")
-	backlog := fs.String("backlog", "", "Backlog id")
-	actor := fs.String("actor", "", "actor")
-	typ := fs.String("type", "", "event type")
-	since := fs.String("since", "", "since")
-	until := fs.String("until", "", "until")
+	fs := newFlagSet("events", cfg)
+	epic := fs.String("epic")
+	backlog := fs.String("backlog")
+	actor := fs.String("actor")
+	typ := fs.String("type")
+	since := fs.String("since")
+	until := fs.String("until")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -713,13 +788,13 @@ func runEvents(ctx context.Context, service *app.Service, args []string, cfg con
 }
 
 func runQuery(ctx context.Context, args []string, cfg config, stdout, stderr io.Writer) error {
-	fs := newFlagSet("query")
-	format := fs.String("format", string(cfg.format), "format")
-	jsonFlag := fs.Bool("json", cfg.format == output.FormatJSON, "JSON")
-	maxRows := fs.Int("max-rows", 0, "maximum rows")
-	statement := fs.String("sql", "", "SQL statement")
-	file := fs.String("file", "", "SQL file")
-	db := fs.String("db", cfg.db, "database")
+	fs := newFlagSet("query", cfg)
+	format := fs.String("format")
+	jsonFlag := fs.Bool("json")
+	maxRows := fs.Int("max-rows")
+	statement := fs.String("sql")
+	file := fs.String("file")
+	db := fs.String("db")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -763,8 +838,8 @@ func runQuery(ctx context.Context, args []string, cfg config, stdout, stderr io.
 }
 
 func runServe(args []string, cfg config, stderr io.Writer) error {
-	fs := newFlagSet("serve")
-	addr := fs.String("addr", "127.0.0.1:4783", "listen address")
+	fs := newFlagSet("serve", cfg)
+	addr := fs.String("addr")
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
@@ -810,10 +885,184 @@ func classify(err error) error {
 	return exit(6, err)
 }
 func exit(code int, err error) error { return &ExitError{Code: code, Err: err} }
-func newFlagSet(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	return fs
+
+type commandFlagSet struct {
+	set      *flag.FlagSet
+	strings  map[string]*string
+	bools    map[string]*bool
+	ints     map[string]*int
+	int64s   map[string]*int64
+	repeated map[string]*multiFlag
+}
+
+func newFlagSet(path string, cfg config) *commandFlagSet {
+	command, ok := commands().resolve(strings.Fields(path))
+	if !ok || command.kind != commandLeaf {
+		panic(fmt.Sprintf("command %q is not a leaf in the command registry", path))
+	}
+	flags := &commandFlagSet{
+		set:      flag.NewFlagSet(path, flag.ContinueOnError),
+		strings:  make(map[string]*string),
+		bools:    make(map[string]*bool),
+		ints:     make(map[string]*int),
+		int64s:   make(map[string]*int64),
+		repeated: make(map[string]*multiFlag),
+	}
+	flags.set.SetOutput(io.Discard)
+	for _, option := range commands().optionsForCommand(command) {
+		switch option.kind {
+		case optionString:
+			value := commandStringDefault(option, cfg)
+			flags.strings[option.name] = flags.set.String(option.name, value, option.description)
+		case optionBool:
+			flags.bools[option.name] = flags.set.Bool(option.name, false, option.description)
+		case optionInt:
+			value, _ := strconv.Atoi(commandStringDefault(option, cfg))
+			flags.ints[option.name] = flags.set.Int(option.name, value, option.description)
+		case optionInt64:
+			value, _ := strconv.ParseInt(commandStringDefault(option, cfg), 10, 64)
+			flags.int64s[option.name] = flags.set.Int64(option.name, value, option.description)
+		case optionStringList:
+			value := &multiFlag{}
+			flags.repeated[option.name] = value
+			flags.set.Var(value, option.name, option.description)
+		}
+	}
+	return flags
+}
+
+func commandStringDefault(option optionDefinition, cfg config) string {
+	switch option.defaultValue {
+	case "empty", "unchanged", "unassigned", "none", "all", "required", "unspecified":
+		return ""
+	case "environment or OS user":
+		return cfg.actor
+	case "BACKLOG_DB or parent search":
+		return cfg.db
+	case "table":
+		if cfg.format == "" {
+			return string(output.FormatTable)
+		}
+		return string(cfg.format)
+	default:
+		return option.defaultValue
+	}
+}
+
+func (f *commandFlagSet) String(name string) *string    { return f.strings[name] }
+func (f *commandFlagSet) Bool(name string) *bool        { return f.bools[name] }
+func (f *commandFlagSet) Int(name string) *int          { return f.ints[name] }
+func (f *commandFlagSet) Int64(name string) *int64      { return f.int64s[name] }
+func (f *commandFlagSet) Multi(name string) *multiFlag  { return f.repeated[name] }
+func (f *commandFlagSet) Parse(args []string) error     { return f.set.Parse(args) }
+func (f *commandFlagSet) NArg() int                     { return f.set.NArg() }
+func (f *commandFlagSet) Arg(index int) string          { return f.set.Arg(index) }
+func (f *commandFlagSet) Lookup(name string) *flag.Flag { return f.set.Lookup(name) }
+
+func runHelpPath(path []string, cfg config, stdout io.Writer) error {
+	if cfg.outputOptionCount > 0 {
+		return exit(2, errors.New("help does not support output formats"))
+	}
+	text, err := commands().render(path)
+	if err != nil {
+		return exit(2, err)
+	}
+	_, err = io.WriteString(stdout, text)
+	return err
+}
+
+func runHelpCommand(execution *commandExecution, args []string) error {
+	return runHelpPath(args, execution.cfg, execution.stdout)
+}
+
+func runVersionCommand(execution *commandExecution, args []string) error {
+	if len(args) != 0 {
+		return exit(2, errors.New("version accepts no positional arguments"))
+	}
+	if execution.cfg.formatOptionSet {
+		return exit(2, errors.New("version accepts only --json"))
+	}
+	if execution.cfg.format == output.FormatJSON {
+		return json.NewEncoder(execution.stdout).Encode(execution.version)
+	}
+	_, err := fmt.Fprintln(execution.stdout, execution.version.Version)
+	return err
+}
+
+func runInitCommand(execution *commandExecution, args []string) error {
+	return runInit(args, execution.cfg, execution.stdout)
+}
+
+func runEpicCreateCommand(execution *commandExecution, args []string) error {
+	return runEpic(execution.ctx, execution.service, append([]string{"create"}, args...), execution.cfg, execution.stdout)
+}
+
+func runEpicShowCommand(execution *commandExecution, args []string) error {
+	return runEpic(execution.ctx, execution.service, append([]string{"show"}, args...), execution.cfg, execution.stdout)
+}
+
+func runEpicListCommand(execution *commandExecution, args []string) error {
+	return runEpic(execution.ctx, execution.service, append([]string{"list"}, args...), execution.cfg, execution.stdout)
+}
+
+func runEpicUpdateCommand(execution *commandExecution, args []string) error {
+	return runEpic(execution.ctx, execution.service, append([]string{"update"}, args...), execution.cfg, execution.stdout)
+}
+
+func runCreateBacklogCommand(execution *commandExecution, args []string) error {
+	return runCreateBacklog(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runShowBacklogCommand(execution *commandExecution, args []string) error {
+	return runShow(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runListBacklogCommand(execution *commandExecution, args []string) error {
+	return runList(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runUpdateBacklogCommand(execution *commandExecution, args []string) error {
+	return runUpdateBacklog(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runAssignCommand(execution *commandExecution, args []string) error {
+	return runAssign(execution.ctx, execution.service, "assign", args, execution.cfg, execution.stdout)
+}
+
+func runUnassignCommand(execution *commandExecution, args []string) error {
+	return runAssign(execution.ctx, execution.service, "unassign", args, execution.cfg, execution.stdout)
+}
+
+func runLifecycleCommand(execution *commandExecution, args []string) error {
+	return runLifecycle(execution.ctx, execution.service, execution.command.name, args, execution.cfg, execution.stdout)
+}
+
+func runDependencyAddCommand(execution *commandExecution, args []string) error {
+	return runDependency(execution.ctx, execution.service, append([]string{"add"}, args...), execution.cfg, execution.stdout)
+}
+
+func runDependencyRemoveCommand(execution *commandExecution, args []string) error {
+	return runDependency(execution.ctx, execution.service, append([]string{"remove"}, args...), execution.cfg, execution.stdout)
+}
+
+func runDependencyListCommand(execution *commandExecution, args []string) error {
+	return runDependency(execution.ctx, execution.service, append([]string{"list"}, args...), execution.cfg, execution.stdout)
+}
+
+func runCommentCommand(execution *commandExecution, args []string) error {
+	return runComment(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runEventsCommand(execution *commandExecution, args []string) error {
+	return runEvents(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runQueryCommand(execution *commandExecution, args []string) error {
+	return runQuery(execution.ctx, args, execution.cfg, execution.stdout, execution.stderr)
+}
+
+func runServeCommand(execution *commandExecution, args []string) error {
+	return runServe(args, execution.cfg, execution.stderr)
 }
 
 type multiFlag struct{ values []string }
@@ -1011,20 +1260,3 @@ func writeDependencies(w io.Writer, c config, ds []domain.Dependency) error {
 	}
 	return nil
 }
-
-const usage = `Usage:
-  backlog init [--root <dir>]
-  backlog epic create|show|list|update
-  backlog create|show|list|update
-  backlog start|release|complete|cancel|reopen <backlog-id>
-  backlog dependency add|remove|list
-  backlog assign|unassign <backlog-id>
-  backlog comment <backlog-id> <body>
-  backlog events [filters]
-  backlog query '<select-or-with-statement>'
-  backlog serve [--addr 127.0.0.1:4783]
-`
-
-// keep imports used by the Web adapter in the follow-up integration file.
-var _ = user.Current
-var _ = web.ErrInvalidAddress
