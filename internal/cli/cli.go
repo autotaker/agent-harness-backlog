@@ -40,6 +40,11 @@ type config struct {
 	noColor bool
 }
 
+const (
+	defaultDBDir      = ".backlog"
+	defaultDBFilename = "backlog.db"
+)
+
 // Run executes one CLI command. Successful data is written to stdout and
 // diagnostics are written to stderr.
 func Run(args []string, stdout, stderr io.Writer) error {
@@ -201,7 +206,7 @@ func runInit(args []string, cfg config, stdout io.Writer) error {
 	}
 	path := cfg.db
 	if path == "" {
-		path = filepath.Join(*root, ".agent", "backlog.db")
+		path = defaultDBPath(*root)
 	}
 	store, err := sqlite.OpenWriter(path)
 	if err != nil {
@@ -250,10 +255,10 @@ func resolveDB(explicit string) string {
 	}
 	directory, err := os.Getwd()
 	if err != nil {
-		return filepath.Join(".agent", "backlog.db")
+		return defaultDBPath(".")
 	}
 	for {
-		candidate := filepath.Join(directory, ".agent", "backlog.db")
+		candidate := defaultDBPath(directory)
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate
 		}
@@ -263,10 +268,12 @@ func resolveDB(explicit string) string {
 		}
 		directory = parent
 	}
-	return filepath.Join(".agent", "backlog.db")
+	return defaultDBPath(".")
 }
 
 func databasePath(explicit string) string { return resolveDB(explicit) }
+
+func defaultDBPath(root string) string { return filepath.Join(root, defaultDBDir, defaultDBFilename) }
 
 func runEpic(ctx context.Context, service *app.Service, args []string, cfg config, stdout io.Writer) error {
 	if len(args) == 0 {

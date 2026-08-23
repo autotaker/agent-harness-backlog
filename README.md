@@ -19,6 +19,7 @@ MVPでは、Epic/Backlog管理、依存関係、ライフサイクル、read-onl
 - `actionable` / `blocked` はdependencyから導出する
 - 現在状態とappend-onlyイベントログを同一トランザクションで保存する
 - Web UIはv1では読み取り専用にする
+- DBの既定パスは `.backlog/backlog.db` とする
 
 ## 必要なツール
 
@@ -52,6 +53,8 @@ backlog serve
 ```
 
 `--json`、`--format table|json|jsonl|csv`、`--db <path>`を利用できます。`actionable`と`blocked`はdependencyから導出されます。
+
+リポジトリ直下から実行した場合、DBは常に`.backlog/backlog.db`へ保存されます。旧`.agent/backlog.db`から移行する場合は、サーバーとCLIを停止したうえで利用者が明示的に移動してください。
 
 任意SQLはread-only接続で実行され、`SELECT`または`WITH`で始まる単一statementだけが許可されます。
 

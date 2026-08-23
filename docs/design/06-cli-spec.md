@@ -22,7 +22,7 @@ DB解決順序:
 
 1. `--db`
 2. `BACKLOG_DB`
-3. カレントディレクトリから親方向へ `.agent/backlog.db` を探索
+3. カレントディレクトリから親方向へ `.backlog/backlog.db` を探索
 4. 見つからなければ未初期化エラー
 
 ## 2. 管理コマンド
@@ -35,8 +35,8 @@ backlog backup --output <path>
 backlog version
 ```
 
-- `init` は `<root>/.agent/backlog.db` を作成する。
-- `.agent/` がなければ作成する。
+- `init` は `<root>/.backlog/backlog.db` を作成する。
+- `.backlog/` がなければ作成する。
 - `doctor` はintegrity、foreign key、migration checksum、event sequenceを検証する。
 - `backup` はSQLite backup APIまたは `VACUUM INTO` で整合したsnapshotを作る。
 

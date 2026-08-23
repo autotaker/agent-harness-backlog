@@ -6,6 +6,12 @@ coverage.out
 coverage.html
 
 # Local Agent Backlog runtime state
+.backlog/backlog.db
+.backlog/backlog.db-shm
+.backlog/backlog.db-wal
+.backlog/backlog-backups/
+
+# Legacy runtime state (kept ignored; not auto-read)
 .agent/backlog.db
 .agent/backlog.db-shm
 .agent/backlog.db-wal

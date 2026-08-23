@@ -5,16 +5,17 @@
 既定:
 
 ```text
-<project-root>/.agent/backlog.db
+<project-root>/.backlog/backlog.db
 ```
 
 推奨 `.gitignore`:
 
 ```gitignore
-.agent/backlog.db
-.agent/backlog.db-shm
-.agent/backlog.db-wal
-.agent/backlog-backups/
+.backlog/backlog.db
+.backlog/backlog.db-shm
+.backlog/backlog.db-wal
+.backlog/backlog-backups/
+
 ```
 
 - DBはruntime stateであり、Gitへcommitしない。
@@ -47,7 +48,7 @@
 手動backup:
 
 ```bash
-backlog backup --output .agent/backlog-backups/backlog-20260823.db
+backlog backup --output .backlog/backlog-backups/backlog-20260823.db
 ```
 
 - SQLite online backup APIまたは `VACUUM INTO` を使う。

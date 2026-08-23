@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Backlog Dogfooding"
+  short_description: "Exercise Agent Backlog through its CLI and Web UI"
+  default_prompt: "Use $agent-backlog-dogfooding to verify Agent Backlog behavior with a reproducible CLI and read-only Web UI workflow."

@@ -14,6 +14,14 @@
 
 サブエージェントとPermission Profileの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`は`default_permissions`と`[permissions.<name>]`でプロジェクトのローカル実行境界を定義し、`[agents.<name>]`でrole registryを定義する。各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
 
+プロジェクト固有の再利用可能な操作手順は[.agents/skills/](.agents/skills/)に置く。現在のドッグフーディング手順は[agent-backlog-dogfooding](.agents/skills/agent-backlog-dogfooding/SKILL.md)で管理する。`.agents/`はCodexのagent設定領域であり、アプリケーションDBの保存先ではない。
+
+## Current implementation status
+
+Phase 1〜5のAgent Backlog MVPを実装済みとする。現在の対象はSQLite基盤、Epic/Backlog CRUD、assignee、dependency、comment、lifecycle、append-only events、read-only SQL query、loopback限定のread-only Web UIである。Webからのmutation、運用機能、配布機能は対象外とする。
+
+アプリケーションDBの標準パスは`.backlog/backlog.db`である。CLIは`--db`、`BACKLOG_DB`、カレントディレクトリから親方向への`.backlog/backlog.db`探索の順に解決し、旧`.agent/backlog.db`は自動参照しない。通常のドッグフーディングではリポジトリ直下から`./bin/backlog`を実行し、必要なら`./bin/backlog init`で初期化する。
+
 ## Agent topology
 
 ```text
@@ -92,6 +100,8 @@ rootはhandoffを確認してから次のagentを起動または成果を統合�
 - Web UIはv1では読み取り専用とし、mutation endpointを追加しない。
 - 任意SQLはread-only接続で実行し、直接の変更SQLを許可しない。
 - CLIの成功データはstdout、診断・警告・エラーはstderrへ出力する。
+- SQLiteの実行時状態は`.backlog/`に保存し、DB、WAL、SHM、backupをGitへ追加しない。
+- `serve`の既定bindは`127.0.0.1`であり、Web APIはGETのみとする。
 
 ## Domain invariants
 
@@ -117,7 +127,7 @@ make check
 
 変更後は少なくとも`make fmt-check`、`make vet`、`make test`を実行する。並行処理やSQLite接続を変更した場合は`make test-race`も実行する。
 
-`golangci-lint`が未導入の環境では`make lint`と`make check`が失敗する。Lint設定を弱めて回避せず、ツールを導入してから実行する。
+`make lint`は`go.mod`の`tool github.com/golangci/golangci-lint/cmd/golangci-lint`で固定した`golangci-lint v1.64.8`を`go tool`経由で実行する。Go 1.26系を使用し、Lint設定を弱めて回避しない。依存変更後は`go mod tidy -diff`も実行する。
 
 ## Go and formatting conventions
 
@@ -127,8 +137,8 @@ make check
 - SQLite driverはCGO不要のpure Go driverを前提とする。
 - ログやエラーにdescription、comment本文、SQL全文を既定で出力しない。
 
-## Current scaffold status
+## Implementation guidance
 
-Phase 0の雛形として、`cmd/backlog`、`internal`各パッケージ、migration/assets用ディレクトリ、Makefile、Lint設定を用意している。
+新しい機能や修正は、[実装計画](docs/design/12-implementation-plan.md)のPhaseと対応する設計書・ADRを確認してから行う。仕様と実装の差分を見つけた場合は、コードだけを黙って仕様へ合わせず、設計書またはADRの更新要否をrootが判断する。
 
-現時点では`backlog version`だけが実装済みで、`backlog init`はプレースホルダーである。DB、Epic、Backlog、イベント、dependency、query、Web UIの実装を追加する際は、[実装計画](docs/design/12-implementation-plan.md)の順序を基本とする。
+CLIの通常動作確認は、明示的な別DBを指定せず標準の`.backlog/backlog.db`で行う。破棄可能な試験だけ`mktemp`で一時DBを作り、`--db`を指定する。既存の`.agent/backlog.db`を移行する場合は、CLIとWeb serverを停止し、SQLiteの整合性を確認したうえで利用者が明示的に移動する。自動fallbackや直接SQLによる迂回は追加しない。
