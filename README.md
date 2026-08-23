@@ -1,8 +1,8 @@
 # Agent Backlog
 
-Agent Backlogは、ユーザーから受けた大きな依頼をEpicとして登録し、エージェントが実行単位へ分解したBacklogをローカルで管理するCLIです。SQLiteを正本とし、変更履歴をappend-only eventとして保存します。
+Agent Backlogは、ユーザーから受けた大きな依頼をエピックとして登録し、エージェントが実行単位へ分解したバックログをローカルで管理するCLIです。SQLiteを正本とし、変更履歴を追記専用のイベントとして保存します。
 
-MVPでは、Epic/Backlog管理、依存関係、ライフサイクル、read-only SQL query、ローカルWeb可視化を提供します。更新操作はCLIに限定し、Web UIは読み取り専用です。
+最小実行可能版では、エピック／バックログ管理、依存関係、ライフサイクル、読み取り専用SQLクエリー、ローカルのウェブ可視化を提供します。更新操作はCLIに限定し、ウェブ画面は読み取り専用です。
 
 ## 設計
 
@@ -15,11 +15,11 @@ MVPでは、Epic/Backlog管理、依存関係、ライフサイクル、read-onl
 
 - Goの単一バイナリとして配布する
 - SQLiteをローカルデータの正本にする
-- Backlogの状態は `open` / `in_progress` / `done` / `cancelled` に限定する
-- `actionable` / `blocked` はdependencyから導出する
-- 現在状態とappend-onlyイベントログを同一トランザクションで保存する
-- Web UIはv1では読み取り専用にする
-- DBの既定パスは `.backlog/backlog.db` とする
+- バックログの状態は `open` / `in_progress` / `done` / `cancelled` に限定する
+- `actionable` / `blocked` は依存関係から導出する
+- 現在状態と追記専用イベントログを同一トランザクションで保存する
+- ウェブ画面は第1版では読み取り専用にする
+- データベースの既定パスは `.backlog/backlog.db` とする
 
 ## 必要なツール
 
@@ -36,7 +36,7 @@ bin/backlog version
 bin/backlog version --json
 ```
 
-`make check` はFormatter、Lint、`go vet`、通常テスト、race detector付きテストを実行します。
+`make check` はフォーマッター、静的検査、`go vet`、通常テスト、競合検出器付きテストを実行します。
 
 ## CLI
 
@@ -52,11 +52,11 @@ backlog query 'SELECT * FROM v_backlogs' --json
 backlog serve
 ```
 
-`--json`、`--format table|json|jsonl|csv`、`--db <path>`を利用できます。`actionable`と`blocked`はdependencyから導出されます。
+`--json`、`--format table|json|jsonl|csv`、`--db <path>`を利用できます。`actionable`と`blocked`は依存関係から導出されます。
 
-リポジトリ直下から実行した場合、DBは常に`.backlog/backlog.db`へ保存されます。旧`.agent/backlog.db`から移行する場合は、サーバーとCLIを停止したうえで利用者が明示的に移動してください。
+リポジトリ直下から実行した場合、データベースは常に`.backlog/backlog.db`へ保存されます。旧`.agent/backlog.db`から移行する場合は、サーバーとCLIを停止したうえで利用者が明示的に移動してください。
 
-任意SQLはread-only接続で実行され、`SELECT`または`WITH`で始まる単一statementだけが許可されます。
+任意SQLは読み取り専用接続で実行され、`SELECT`または`WITH`で始まる単一の文だけが許可されます。
 
 ## パッケージ構成
 
@@ -73,4 +73,4 @@ migrations/           embedded SQL migrations
 web/                  embedded templates and static assets
 ```
 
-実装時の作業ルールは [AGENTS.md](AGENTS.md) を参照してください。
+実装時の作業ルールは[実装時の作業ルール](AGENTS.md)を参照してください。

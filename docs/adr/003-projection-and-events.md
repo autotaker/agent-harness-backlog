@@ -1,14 +1,13 @@
 # ADR-003: 現在状態とイベントログを分離する
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
-現在値はprojection table、履歴はappend-only event tableへ保存し、同一transactionで更新する。
+現在値は現在状態表、履歴は追記専用イベント表へ保存し、同一トランザクションで更新する。
 
-## Consequences
+## 影響
 
-- Kanban/Listは現在表を高速に読める。
-- Timeline/分析はeventを読める。
-- 完全なEvent Sourcingではないため、eventだけからの復元は保証しない。
-
+- カンバンと一覧は現在状態表を高速に読める。
+- タイムラインと分析はイベントを読める。
+- 完全なイベントソーシングではないため、イベントだけからの復元は保証しない。

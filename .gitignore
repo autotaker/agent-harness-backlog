@@ -19,3 +19,8 @@ coverage.html
 
 # Local tooling and editor files
 .DS_Store
+
+# Node.js and textlint runtime output
+node_modules/
+.textlintcache
+npm-debug.log*

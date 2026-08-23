@@ -4,12 +4,12 @@
 
 - SQLiteを正本とする。
 - `epics / backlogs / backlog_dependencies` が現在状態を表す。
-- `backlog_events` はappend-onlyの監査ログとする。
-- timestampはUTCのRFC 3339文字列で保存する。
-- JSON payloadはSQLite JSON関数で問い合わせ可能なTEXTとして保存する。
-- hard deleteを行わないため、foreign keyの削除動作は `RESTRICT` とする。
+- `backlog_events` は追加専用の監査ログとする。
+- タイムスタンプは協定世界時の RFC 3339 文字列で保存する。
+- JSONペイロードはSQLite JSON関数で問い合わせ可能な `TEXT` として保存する。
+- 完全削除を行わないため、外部キーの削除動作は `RESTRICT` とする。
 
-## 2. 初期DDL
+## 2. 初期データ定義言語
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -129,9 +129,9 @@ CREATE INDEX idx_events_time
     ON backlog_events(occurred_at, id);
 ```
 
-## 3. 公開SQL view
+## 3. 公開SQLビュー
 
-物理テーブルは実装詳細とし、外部SQLでは次のviewを推奨する。
+物理テーブルは実装詳細とし、外部SQLでは次のビューを推奨する。
 
 ```sql
 CREATE VIEW v_epics AS
@@ -219,9 +219,9 @@ FROM backlog_events ev
 JOIN backlogs b ON b.id = ev.backlog_id;
 ```
 
-## 4. 接続時PRAGMA
+## 4. 接続時の `PRAGMA`
 
-初期化・mutation用の書き込み可能接続では次を設定する。
+初期化・更新操作用の書き込み可能接続では次を設定する。
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -230,7 +230,7 @@ PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 ```
 
-queryおよびWeb用のread-only接続では、永続化済みのWAL設定を利用し、次だけを設定する。
+クエリーおよびウェブ用の読み取り専用接続では、永続化済みのWAL設定を利用し、次だけを設定する。
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -238,20 +238,20 @@ PRAGMA busy_timeout = 5000;
 PRAGMA query_only = ON;
 ```
 
-## 5. timestamp
+## 5. タイムスタンプ
 
 - アプリケーション側で生成する。
-- UTCへ正規化する。
+- 協定世界時へ正規化する。
 - 固定ミリ秒で保存する。
 - グローバルなイベント順序は `(occurred_at, id)` で決定する。
-- 同一Backlog内の正しい順序は `sequence` で決定する。
+- 同一バックログ内の正しい順序は `sequence` で決定する。
 
-## 6. migration
+## 6. マイグレーション
 
-- migration SQLは連番とchecksumを持つ。
+- マイグレーションSQLは連番とチェックサムを持つ。
 - バイナリへ `embed` する。
-- 適用済みファイルのchecksumが異なる場合は破損として停止する。
-- `backlog init` は最新schemaを作成する。
-- `backlog migrate` は明示的に前進migrationを適用する。
-- 通常コマンドは古いschemaを自動変更せず、migration要求を返す。
-- migration前のbackupはraw file copyではなくSQLite backup APIまたは `VACUUM INTO` を使う。
+- 適用済みファイルのチェックサムが異なる場合は破損として停止する。
+- `backlog init` は最新スキーマを作成する。
+- `backlog migrate` は明示的に前進マイグレーションを適用する。
+- 通常コマンドは古いスキーマを自動変更せず、マイグレーション要求を返す。
+- マイグレーション前のバックアップは生ファイルのコピーではなく、SQLiteバックアップAPIまたは `VACUUM INTO` を使う。

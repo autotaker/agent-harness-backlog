@@ -1,0 +1,7 @@
+{
+  "rules": {
+    "japanese-terms": {
+      "glossaryPath": "docs/glossary/japanese-terms.jsonl"
+    }
+  }
+}

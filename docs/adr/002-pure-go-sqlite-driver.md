@@ -1,13 +1,12 @@
-# ADR-002: CGO不要のSQLite driverを使う
+# ADR-002: CGO不要のSQLiteドライバーを使う
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
-SQLiteをpure Go driver経由で利用し、`CGO_ENABLED=0` の単一バイナリを作る。
+SQLiteを純粋なGo実装のドライバー経由で利用し、`CGO_ENABLED=0` の単一バイナリを作る。
 
-## Consequences
+## 影響
 
-- C toolchainなしでtarget別buildが可能。
-- driver固有の性能・互換性をintegration testで確認する必要がある。
-
+- C言語ツールチェーンなしで対象環境別のビルドが可能。
+- ドライバー固有の性能・互換性を統合テストで確認する必要がある。

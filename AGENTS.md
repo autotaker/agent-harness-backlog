@@ -1,28 +1,28 @@
-# Agent instructions
+# エージェントへの指示
 
-## Repository purpose
+## リポジトリの目的
 
-このリポジトリは、エージェントの実行計画をローカルで管理するAgent Backlogを実装する。一般的な課題管理サービスではなく、Epic、Backlog、dependency、状態、イベント履歴を扱う小さなローカル基盤である。
+このリポジトリは、エージェントの実行計画をローカルで管理する Agent Backlog を実装する。一般的な課題管理サービスではなく、エピック、バックログ、依存関係、状態、イベント履歴を扱う小さなローカル基盤である。
 
-## Before changing code
+## コード変更前
 
 1. [設計書一覧](docs/design/README.md)を確認する。
 2. 関係する設計書と、該当する[ADR](docs/adr/README.md)を読む。
 3. 関係する[開発ガイドライン](docs/guidelines/README.md)を読む。
-4. 実装範囲が実装計画のどのPhaseに属するかを確認する。
+4. 実装範囲が実装計画のどの段階に属するかを確認する。
 5. 既存の変更を保持し、依頼対象外のファイルを変更しない。
 
-サブエージェントとPermission Profileの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`は`default_permissions`と`[permissions.<name>]`でプロジェクトのローカル実行境界を定義し、`[agents.<name>]`でrole registryを定義する。各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
+サブエージェントと権限構成の機械可読な設定は、コーデックスのプロジェクト限定設定である [コーデックス設定](.codex/config.toml) と [エージェント設定](.codex/agents/) を正本とする。`.codex/config.toml` は `default_permissions` と `[permissions.<name>]` でプロジェクトのローカル実行境界を定義し、`[agents.<name>]` で役割登録簿を定義する。各役割の設定ファイルは、モデル、推論強度、開発者指示だけを定義する。統括役は現在のコーデックス実行セッションであり、サブエージェント登録簿へ登録せず、モデルは利用者指定に従う。
 
-プロジェクト固有の再利用可能な操作手順は[.agents/skills/](.agents/skills/)に置く。現在の共同作業とBacklog運用手順は[agent-backlog-workflow](.agents/skills/agent-backlog-workflow/SKILL.md)で管理する。`.agents/`はCodexのagent設定領域であり、アプリケーションDBの保存先ではない。
+プロジェクト固有の再利用可能な操作手順は [技能ディレクトリ](.agents/skills/) に置く。現在の共同作業とバックログ運用手順は [Agent Backlog 作業手順](.agents/skills/agent-backlog-workflow/SKILL.md) で管理する。`.agents/` はコーデックスのエージェント設定領域であり、アプリケーションデータベースの保存先ではない。
 
-## Current implementation status
+## 現在の実装状態
 
-Phase 1〜5のAgent Backlog MVPを実装済みとする。現在の対象はSQLite基盤、Epic/Backlog CRUD、assignee、dependency、comment、lifecycle、append-only events、read-only SQL query、loopback限定のread-only Web UIである。Webからのmutation、運用機能、配布機能は対象外とする。
+第1〜5段階の Agent Backlog 最小実用版を実装済みとする。現在の対象は SQLite 基盤、エピックとバックログの作成・読み取り・更新・削除、担当者、依存関係、コメント、ライフサイクル、追記専用イベント、読み取り専用 SQL クエリー、ループバック限定の読み取り専用ウェブ画面である。ウェブからの更新操作、運用機能、配布機能は対象外とする。
 
-アプリケーションDBの標準パスは`.backlog/backlog.db`である。CLIは`--db`、`BACKLOG_DB`、カレントディレクトリから親方向への`.backlog/backlog.db`探索の順に解決し、旧`.agent/backlog.db`は自動参照しない。通常のドッグフーディングではリポジトリ直下から`./bin/backlog`を実行し、必要なら`./bin/backlog init`で初期化する。
+アプリケーションデータベースの標準パスは `.backlog/backlog.db` である。CLI は `--db`、`BACKLOG_DB`、カレントディレクトリから親方向への `.backlog/backlog.db` 探索の順に解決し、旧 `.agent/backlog.db` は自動参照しない。通常の自己利用ではリポジトリ直下から `./bin/backlog` を実行し、必要なら `./bin/backlog init` で初期化する。
 
-## Agent topology
+## エージェント構成
 
 ```text
 root  [coordination / priority / final decision]
@@ -31,34 +31,67 @@ root  [coordination / priority / final decision]
 └── qa         [peer / quality artifacts / gpt-5.6-luna / max / 1]
 ```
 
-- rootが唯一のコーディネーターであり、ユーザーとのコミュニケーション、Backlogの優先順位、agent dispatch、統合、競合解決、ADRの最終承認、最終判断を担当する。
-- tech lead、dev、qaは対等なartifact ownerとしてroot直轄で動く。role間に指揮命令関係を置かず、子agentは別の子agentを起動しない。
-- rootの同時実行上限はtech lead 1、dev 3、qa 1とする。これはrootがdispatch時に守る運用規約であり、subagent TOMLには記述しない。
-- tech leadはarchitecture、data structure、algorithm、contract、設計書、ADR draft、high-level implementation planを担当し、割り当てられた設計artifactを自ら変更する。
-- devは割り当てられた実装、developer test、実装に付随する利用者向け文書を自ら変更する。
-- qaは割り当てられたacceptance test、fixture、品質文書、再現artifactを自ら変更し、production codeの不具合は修正せずBacklogへ起票する。
-- 各roleは責任範囲内で判断して作業し、rootはrole固有の成果物を代筆・転記しない。判断が必要な場合は同じagentへ返して改訂させる。
-- 子agentはユーザーへ直接回答せず、必ずrootへhandoffする。
+- 統括役が唯一の調整役であり、利用者との意思疎通、バックログの優先順位、エージェントの起動、統合、競合解決、ADR の最終承認、最終判断を担当する。
+- 技術責任者、開発担当、品質保証担当は対等な成果物所有者として統括役直轄で動く。役割間に指揮命令関係を置かず、子エージェントは別の子エージェントを起動しない。
+- 統括役の同時実行上限は技術責任者1、開発担当3、品質保証担当1とする。これは統括役が起動時に守る運用規約であり、サブエージェントの設定ファイルには記述しない。
+- 技術責任者はアーキテクチャ、データ構造、アルゴリズム、契約、設計書、ADR 草案、上位実装計画を担当し、割り当てられた設計成果物を自ら変更する。
+- 開発担当は割り当てられた実装、開発者テスト、実装に付随する利用者向け文書を自ら変更する。
+- 品質保証担当は割り当てられた受け入れテスト、試験データ、品質文書、再現成果物を自ら変更し、本番コードの不具合は修正せずバックログへ起票する。
+- 各役割は責任範囲内で判断して作業し、統括役は記録済みの統括役短縮経路を除いて役割固有の成果物を代筆・転記しない。判断が必要な場合は同じエージェントへ返して改訂させる。
+- 子エージェントは利用者へ直接回答せず、必ず統括役へ引き継ぐ。
 
-## Shared workspace and write scope
+## 役割への振り分け、必須起動、統括役短縮経路
 
-- workspaceは原則共有する。worktree分離はrootが例外的に必要と判断した場合だけ使う。
-- rootはすべての子agent起動時に、Backlog context、actor、deliverables、allowed paths、forbidden paths、他agentの担当pathsをプロンプトへ明示する。
-- rootは、子agentへ割り当てた担当範囲を自ら奪わない。担当agentの成果を待ち、rootは優先順位、統合、競合解決、共有契約の最終調整、全体検証に専念する。
-- 子agentは指定されたallowed paths以外を変更してはならない。
-- artifact write scopeとは独立したcontrol-plane例外として、子agentはBacklog workflowで許可された起票・コメント・lifecycleのために限り、`./bin/backlog`経由で探索済みの標準`.backlog/backlog.db`とSQLite管理のWAL/SHMを更新できる。この例外は直接のSQLite操作、別DB、backup、migration、source artifactの変更を許可しない。
-- 範囲外の変更、リネーム、削除、format、generate、module tidyが必要になった場合は停止してrootへ報告する。
-- 子agentは他agentの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
-- 同じファイルを複数agentへ同時に割り当ててはならない。
-- write scopeが重なるタスクはrootが直列化する。
-- tech lead、dev、qaのrole別並列上限を超える起動をしてはならない。
-- `go.mod`、`Makefile`、`.codex/config.toml`、`.codex/agents/`、`docs/adr/`、migration、共有API、共有domain型は原則rootが所有する。
-- rootは保護対象を明示的に割り当てた場合だけその一時的な所有権を子agentへ移す。ADRはtech leadがdraftを変更できるが、採否と最終承認はrootが行う。
-- `.codex/config.toml`のPermission Profileはrootが変更・検証する。
-- 子agentはコミットを作成しない。
-- rootはagent開始前と統合前に`git status`と変更ファイル一覧を確認する。
+利用者と変更・構築の実施内容に合意した後、統括役は、統括役短縮経路に適格な作業を除き、役割所有の成果物を編集する前に作業を次の所有者へ振り分けて起動する。利用者からの直接の変更・構築依頼は合意として扱い、統括役が実施案を提示した場合はその承認を合意とする。バックログを統括役担当として作成したことや、まだ起動していないことは、この確認条件を回避する理由にならない。
 
-子agent起動時の最低限のcontextとwrite scope指定:
+| 所有者 | 振り分ける成果物 | 境界 |
+|---|---|---|
+| 技術責任者 | アーキテクチャ、データ構造、アルゴリズム、境界、契約、設計書、ADR 草案、上位実装計画 | 統括役が ADR と共有契約を最終承認する |
+| 開発担当 | 本番コード、開発者テスト、実装に付随する利用者向け文書 | 割り当てられた実装範囲と直接必要な検証に限定する |
+| 品質保証担当 | 受け入れ・エンドツーエンドテスト、試験データ、品質文書、再現成果物、実装後の独立検証 | 本番コードを修正せず、不具合はバックログへ起票する |
+| 統括役 | 利用者との意思疎通、優先順位、バックログ分解と起動、統合、競合解決、最終判断、保護対象の最終変更 | 記録済みの統括役短縮経路以外では役割所有の成果物を代行しない |
+
+複数役割の成果物を含む依頼は、少なくとも設計、実装、独立した品質保証のうち実際に必要な所有者ごとにバックログを分ける。一つの統括役所有バックログで複数役割の成果物変更を包まない。依存関係は本当の先行条件だけに使い、優先順位は統括役による選別、割り当て、起動順で表す。
+
+通常の起動前に必要な確認点は次のとおりとする。
+
+1. 統括役は利用者合意後にエピックと所有者別バックログを確定し、各項目へ担当者、成果物、受け入れ条件、許可・禁止パスを設定する。
+2. 統括役は編集前の `git status` と変更ファイルを確認し、対象バックログ識別子、実行者、書き込み範囲を含む指示で所有者を起動する。
+3. 起動された所有者が自分の実行者名で `start` したことを、バックログのイベントまたは引き継ぎで確認できる状態にする。統括役はその間、同じ成果物を編集しない。
+
+### 統括役短縮経路
+
+統括役短縮経路は、統括役が本当に軽量な単一所有者の変更・構築作業を起動せず完了できる、観測可能で時間制限付きの経路とする。読み取り専用の回答、調査、選別はこの経路を使う必要がない。変更・構築作業は、編集前に次の全条件を満たす場合だけ適格とする。
+
+- 変更箇所と正しい結果が既存仕様・実装から明白で、対象パスが局所的かつ列挙済みである。
+- 新しい受け入れ設計を要さず、結果を判定できる既存の限定的テストまたは同等の限定的確認がある。
+- 編集と限定的検証を合わせた開始から終了までの見積りが5分以内であり、その範囲を一人の成果物所有者で完結できる。
+
+次のいずれかを含む作業は、5分未満に見えても不適格とする。アーキテクチャ、契約または公開 API、スキーマやマイグレーション、権限や構成、エージェント構成、`AGENTS.md` や技能を含む運用規約、セキュリティ境界、並行処理、状態機械やドメイン不変条件、複数所有者、広範・一括・生成された編集、新しい受け入れ判断、既存の限定的検証がない新挙動。たとえば、局所的な誤字やリンクの修正、既存テストで固定された明白な一行の非契約エラーメッセージ修正、実装済み挙動に合わせる小さな `README.md` 修正は適格になり得るが、公開 CLI 契約、データベース・状態遷移、権限、複数所有者のヘルプ機能は不適格である。判断に迷う場合は起動する。
+
+統括役は統括役へ割り当てた単一の統括役所有バックログを使い、編集前に `git status` を確認して `root` 実行者で項目を開始し、`root-fast-path` 分類、開始から終了までの見積り、正確な対象パス、実行する一つの限定的検証とその実行開始から最長5分のタイムアウトをコメントとして記録する。想定する検証時間は編集と合わせた5分以内の全体見積りに含める。タイムアウトは適格性を延長する見積りではなく、開始済み処理の待機上限とする。これはラベルや優先順位項目の代用ではなく監査記録である。
+
+5分は統括役の操作時間上限とする。5分に達した時点で編集・調査を安全な境界で止め、新しい操作を開始しない。記録済み検証が開始済みなら、その一回だけは中断せず、終了または記録済みタイムアウトのどちらか早い方まで待ってよい。検証がタイムアウト内に成功すれば、5分経過後でも結果を記録して `root` 実行者で項目を完了できる。失敗、タイムアウト、再実行の必要、新しい範囲や危険の判明、対象パス・所有者・受け入れ条件の拡大があれば、統括役は結果、経過時間、現在の変更、残作業をバックログへ記録し、通常どおり分解・割り当て・起動する。統括役短縮経路では追加修正、再試行、追加検証、追加調査を行わない。起動失敗や利用者の委任禁止指定は、不適格作業を統括役が続行する例外にしない。
+
+## 共有作業場所と書き込み範囲
+
+- 作業場所は原則共有する。作業木の分離は、統括役が例外的に必要と判断した場合だけ使う。
+- 統括役はすべての子エージェント起動時に、バックログの前提、実行者、成果物、許可パス、禁止パス、他エージェントの担当パスを指示へ明示する。
+- 統括役は、記録済みの統括役短縮経路を除き、起動の前後を問わず役割所有の成果物を先回りして編集せず、担当エージェントの成果を待つ。短縮経路から起動へ移行した後も、統括役はその成果物を続けて編集しない。統括役は優先順位、統合、競合解決、共有契約の最終調整、全体検証に専念する。
+- 子エージェントは指定された許可パス以外を変更してはならない。
+- 成果物の書き込み範囲とは独立した制御領域の例外として、子エージェントは Agent Backlog 作業手順で許可された起票、コメント、ライフサイクル操作に限り、`./bin/backlog` 経由で探索済みの標準 `.backlog/backlog.db` と SQLite 管理の WAL・共有メモリーファイルを更新できる。この例外は、SQLite の直接操作、別データベース、バックアップ、マイグレーション、ソース成果物の変更を許可しない。
+- 範囲外の変更、名前変更、削除、整形、生成、モジュール整理が必要になった場合は停止して統括役へ報告する。
+- 子エージェントは他エージェントの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
+- 同じファイルを複数エージェントへ同時に割り当ててはならない。
+- 書き込み範囲が重なる作業は統括役が直列化する。
+- 技術責任者、開発担当、品質保証担当の役割別並列上限を超える起動をしてはならない。
+- `go.mod`、`Makefile`、`.codex/config.toml`、`.codex/agents/`、`docs/adr/`、マイグレーション、共有 API、共有ドメイン型は原則として統括役が所有する。
+- 統括役は保護対象を明示的に割り当てた場合だけ、その一時的な所有権を子エージェントへ移す。ADR は技術責任者が草案を変更できるが、採否と最終承認は統括役が行う。
+- `.codex/config.toml` の権限構成は統括役が変更・検証する。
+- 子エージェントはコミットを作成しない。
+- 統括役はエージェント開始前と統合前に `git status` と変更ファイル一覧を確認する。
+
+子エージェント起動時に最低限必要な前提と書き込み範囲の指定は次のとおりとする。
 
 ```text
 Backlog context:
@@ -85,21 +118,23 @@ If an implementation requires an out-of-scope change, stop and report it.
 Do not commit.
 ```
 
-## Backlog coordination
+## バックログによる連携
 
-- rootとすべての子agentは[agent-backlog-workflow](.agents/skills/agent-backlog-workflow/SKILL.md)に従い、リポジトリ直下から`./bin/backlog`を使う。
-- rootはユーザー依頼をEpicまたはBacklogとして記録し、優先順位と実行順を決め、dispatch時に対象IDとactorをagentへ渡す。
-- priorityはv1の永続fieldではない。rootはdispatch順とassignee選択で優先順位を表現し、dependencyを優先順位の代用にしない。
-- root-only priorityはagent governanceとして強制する。現行CLIはactorのrole認証を行わないため技術的な認可境界ではなく、CLI enforcementは別Backlogで設計・優先順位付けする。
-- tech lead、dev、qaは、作業中に独立した設計課題、実装課題、不具合、テスト不足、技術的負債を発見した場合、rootの事前承認なしでEpicまたはBacklogを起票できる。
-- 子agentが自律起票したBacklogは`open`かつ未割り当てのままにし、rootが選択するまで`start`しない。重複を避け、actor、根拠、影響、推奨する次の行動を記録する。
-- rootが選択・dispatchしたBacklogは、担当agentが開始、コメント、完了などのlifecycleを進められる。rootは統合結果に問題があればreopenできる。
-- 子agentは起票・更新したすべてのEpic/Backlog IDをhandoffに含める。Backlog mutationをSQLiteへの直接書き込みで迂回しない。
-- `.backlog/`のCLI mutationはartifact write scope外でも上記control-plane例外に含まれるが、`files_changed`ではなく`backlog_activity`として報告する。
+- 統括役とすべての子エージェントは [Agent Backlog 作業手順](.agents/skills/agent-backlog-workflow/SKILL.md) に従い、リポジトリ直下から `./bin/backlog` を使う。
+- 統括役は利用者依頼をエピックまたはバックログとして記録し、優先順位と実行順を決め、起動時に対象識別子と実行者名をエージェントへ渡す。
+- 変更・構築作業では、記録済みの統括役短縮経路を除き、統括役が所有者別バックログへ分解してから編集を開始する。各対等担当者所有の項目は担当者へ割り当てて起動し、統括役所有の項目には、統括役短縮経路、保護対象の限定変更、統合作業だけを含める。
+- 優先順位は第1版の永続項目ではない。統括役は起動順と担当者選択で優先順位を表現し、依存関係を優先順位の代用にしない。
+- 統括役だけが優先順位を決める規則を、エージェント運用規約として強制する。現行 CLI は実行者の役割を認証しないため、これは技術的な認可境界ではない。CLI による強制は別バックログで設計し、優先順位を付ける。
+- 技術責任者、開発担当、品質保証担当は、作業中に独立した設計課題、実装課題、不具合、テスト不足、技術的負債を発見した場合、統括役の事前承認なしでエピックまたはバックログを起票できる。
+- 子エージェントが自律起票したバックログは `open` かつ未割り当てのままにし、統括役が選択するまで `start` しない。重複を避け、実行者、根拠、影響、推奨する次の行動を記録する。
+- 統括役が選択・起動したバックログは、担当エージェントが開始、コメント、完了などのライフサイクルを進められる。統括役は統合結果に問題があれば `reopen` できる。
+- 統括役短縮経路のバックログは、統括役が `root` 実行者でライフサイクルと検証記録を進める。
+- 子エージェントは起票・更新したすべてのエピックとバックログの識別子を引き継ぎに含める。バックログの更新操作を SQLite への直接書き込みで迂回しない。
+- `.backlog/` に対する CLI の更新操作は、成果物の書き込み範囲外でも上記の制御領域例外に含まれるが、`files_changed` ではなく `backlog_activity` として報告する。
 
-## Handoff contract
+## 引き継ぎ契約
 
-すべてのagentは、rootへの報告に次の項目を含める。
+すべてのエージェントは、統括役への報告に次の項目を含める。
 
 - `status`: `ready` / `blocked` / `needs_decision` / `passed` / `failed`
 - `summary`
@@ -107,42 +142,42 @@ Do not commit.
 - `files_changed`
 - `out_of_scope_changes`
 - `tests_run`
-- `backlog_activity`: current ID、作成・更新したID、lifecycle、actor
+- `backlog_activity`: 現在の識別子、作成・更新した識別子、ライフサイクル、実行者
 - `risks`
 - `questions`
 - `recommended_next_action`
 
-artifact変更を割り当てられたagentは、要求された成果物を変更・検証するまで`ready`または`passed`を返さない。advisory-onlyまたはreview-onlyの場合はrootがプロンプトへ明記する。
+成果物変更を割り当てられたエージェントは、要求された成果物を変更・検証するまで `ready` または `passed` を返さない。助言専用またはレビュー専用の場合は、統括役が指示へ明記する。
 
-rootはhandoffを確認してから次のagentを起動または成果を統合する。改訂が必要ならrootが代筆せず、同じagentへ判断とfeedbackを返す。
+統括役は引き継ぎを確認してから成果を統合する。統合確認として、引き継ぎの全項目、変更パスと書き込み範囲の一致、バックログのライフサイクル、要求された検査結果を確認し、統合前の `git status` と差分、統合後に必要な全体検証を記録する。欠落や不合格があれば同じエージェントへ改訂を返すかバックログを再開し、統括役が役割所有の成果を代筆して補わない。必要な対等担当者の項目がすべて `done` になり全体検証が成功するまで、変更・構築の完了を利用者へ報告しない。統括役短縮経路でも、記録済みパス、限定的検証、時間上限、検証タイムアウトを同じ確認条件で確認する。最終報告には、起動したバックログと実行者、または統括役短縮経路の分類記録と確認結果を含める。
 
 設計書と実装に差異がある場合は、実装で独自判断して黙って仕様を変えず、必要ならADRまたは設計書を先に更新する。
 
-## Architecture rules
+## アーキテクチャ規則
 
-- CLIは引数解析・入力検証・出力形式・終了コードの変換を担当する。
-- Application Serviceはユースケースとトランザクション境界を担当する。
-- Domain層に状態遷移、dependency、assignee、循環禁止などのルールを置く。
-- SQLiteへのアクセスは`internal/store/sqlite`へ集約する。
-- Backlogのmutationはprojectionとeventを同一トランザクションで更新する。
-- mutationは`BEGIN IMMEDIATE`相当の書き込みトランザクションを使う。
-- eventはappend-onlyとし、保存済みeventを更新・削除しない。
-- Web UIはv1では読み取り専用とし、mutation endpointを追加しない。
-- 任意SQLはread-only接続で実行し、直接の変更SQLを許可しない。
-- CLIの成功データはstdout、診断・警告・エラーはstderrへ出力する。
-- SQLiteの実行時状態は`.backlog/`に保存し、DB、WAL、SHM、backupをGitへ追加しない。
-- `serve`の既定bindは`127.0.0.1`であり、Web APIはGETのみとする。
+- CLI は引数解析、入力検証、出力形式、終了コードの変換を担当する。
+- アプリケーションサービスはユースケースとトランザクション境界を担当する。
+- ドメイン層に状態遷移、依存関係、担当者、循環禁止などの規則を置く。
+- SQLite へのアクセスは `internal/store/sqlite` へ集約する。
+- バックログの更新操作は、現在状態表とイベントを同一トランザクションで更新する。
+- 更新操作は `BEGIN IMMEDIATE` 相当の書き込みトランザクションを使う。
+- イベントは追記専用とし、保存済みイベントを更新・削除しない。
+- ウェブ画面は第1版では読み取り専用とし、更新操作のエンドポイントを追加しない。
+- 任意 SQL は読み取り専用接続で実行し、直接の更新 SQL を許可しない。
+- CLI の成功データは標準出力、診断、警告、エラーは標準エラー出力へ出力する。
+- SQLite の実行時状態は `.backlog/` に保存し、データベース、WAL、共有メモリーファイル、バックアップを Git へ追加しない。
+- `serve` の既定バインド先は `127.0.0.1` であり、ウェブ API は `GET` だけとする。
 
-## Domain invariants
+## ドメイン不変条件
 
-- Backlogの永続状態は`open`、`in_progress`、`done`、`cancelled`だけとする。
-- `actionable`と`blocked`は保存せず、dependencyから導出する。
-- dependencyは同一Epic内だけに限定し、自己依存・循環依存を拒否する。
+- バックログの永続状態は `open`、`in_progress`、`done`、`cancelled` だけとする。
+- `actionable` と `blocked` は保存せず、依存関係から導出する。
+- 依存関係は同一エピック内だけに限定し、自己依存・循環依存を拒否する。
 - `done`と`cancelled`だけが`closed_at`を持つ。
-- Backlogの変更で生成したeventのsequenceとversionを一致させる。
-- title、description、actor、assignee、commentの入力制約は要件定義とDB制約の両方で守る。
+- バックログの変更で生成したイベントの `sequence` と `version` を一致させる。
+- `title`、`description`、`actor`、`assignee`、`comment` の入力制約は要件定義とデータベース制約の両方で守る。
 
-## Development commands
+## 開発コマンド
 
 ```bash
 make fmt
@@ -155,20 +190,20 @@ make build
 make check
 ```
 
-変更後は少なくとも`make fmt-check`、`make vet`、`make test`を実行する。並行処理やSQLite接続を変更した場合は`make test-race`も実行する。
+変更後は少なくとも `make fmt-check`、`make vet`、`make test` を実行する。並行処理や SQLite 接続を変更した場合は `make test-race` も実行する。
 
-`make lint`は`go.mod`の`tool github.com/golangci/golangci-lint/cmd/golangci-lint`で固定した`golangci-lint v1.64.8`を`go tool`経由で実行する。Go 1.26系を使用し、Lint設定を弱めて回避しない。依存変更後は`go mod tidy -diff`も実行する。
+`make lint` は `go.mod` の `tool github.com/golangci/golangci-lint/cmd/golangci-lint` で固定した `golangci-lint v1.64.8` を `go tool` 経由で実行する。Go 1.26 系を使用し、静的検査設定を弱めて回避しない。依存変更後は `go mod tidy -diff` も実行する。
 
-## Go and formatting conventions
+## Go と整形規約
 
-- Formatterは標準の`gofmt`を使う。
+- 整形には標準の `gofmt` を使う。
 - パッケージ名は短く、小文字で、責務を表す名前にする。
-- 外部依存を追加する場合は、既存の技術選択とADRを確認する。
-- SQLite driverはCGO不要のpure Go driverを前提とする。
-- ログやエラーにdescription、comment本文、SQL全文を既定で出力しない。
+- 外部依存を追加する場合は、既存の技術選択と ADR を確認する。
+- SQLite ドライバーは外部コンパイラーを必要としない純粋な Go ドライバーを前提とする。
+- ログやエラーに説明、コメント本文、SQL 全文を既定で出力しない。
 
-## Implementation guidance
+## 実装上の指針
 
-新しい機能や修正は、[実装計画](docs/design/12-implementation-plan.md)のPhaseと対応する設計書・ADRを確認してから行う。仕様と実装の差分を見つけた場合は、コードだけを黙って仕様へ合わせず、設計書またはADRの更新要否をrootが判断する。
+新しい機能や修正は、[実装計画](docs/design/12-implementation-plan.md)の段階と対応する設計書・ADR を確認してから行う。仕様と実装の差分を見つけた場合は、コードだけを黙って仕様へ合わせず、設計書または ADR の更新要否を統括役が判断する。
 
-CLIの通常動作確認は、明示的な別DBを指定せず標準の`.backlog/backlog.db`で行う。破棄可能な試験だけ`mktemp`で一時DBを作り、`--db`を指定する。既存の`.agent/backlog.db`を移行する場合は、CLIとWeb serverを停止し、SQLiteの整合性を確認したうえで利用者が明示的に移動する。自動fallbackや直接SQLによる迂回は追加しない。
+CLI の通常動作確認は、明示的な別データベースを指定せず標準の `.backlog/backlog.db` で行う。破棄可能な試験だけ `mktemp` で一時データベースを作り、`--db` を指定する。既存の `.agent/backlog.db` を移行する場合は、CLI とウェブサーバーを停止し、SQLite の整合性を確認したうえで利用者が明示的に移動する。自動代替参照や直接 SQL による迂回は追加しない。

@@ -1,0 +1,108 @@
+{"schema":1,"term":"actionable","category":"replace","preferred":"着手可能","reason":"依存関係を満たして着手できる状態は日本語で表せるため。"}
+{"schema":1,"term":"actor","category":"replace","preferred":"実行者","reason":"操作を実行した人またはエージェントを表す一般的な日本語があるため。"}
+{"schema":1,"term":"ADR","category":"untranslated","preferred":"ADR","reason":"設計判断記録を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"Agent","category":"replace","preferred":"エージェント","reason":"人やソフトウェアの役割を表す定着した日本語があるため。"}
+{"schema":1,"term":"Agent Backlog","category":"proper_noun","preferred":"Agent Backlog","reason":"このリポジトリが実装する製品の正式名称であるため。"}
+{"schema":1,"term":"Apache-2.0","category":"proper_noun","preferred":"Apache-2.0","reason":"Apache License 2.0の正式なライセンス識別名であり、別の日本語表記へ置き換えないため。"}
+{"schema":1,"term":"API","category":"untranslated","preferred":"API","reason":"ソフトウェア接続仕様を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"architecture","category":"replace","preferred":"アーキテクチャ","reason":"技術文書で定着したカタカナ語で意味を表せるため。"}
+{"schema":1,"term":"artifact","category":"replace","preferred":"成果物","reason":"設計や実装の成果物を表す一般的な日本語があるため。"}
+{"schema":1,"term":"ASCII","category":"untranslated","preferred":"ASCII","reason":"文字コード規格を示す技術文書の名称として定着しているため。"}
+{"schema":1,"term":"assignee","category":"replace","preferred":"担当者","reason":"作業を担当する人を表す一般的な日本語があるため。"}
+{"schema":1,"term":"Backlog","category":"replace","preferred":"バックログ","reason":"作業の一覧を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"blocked","category":"replace","preferred":"依存待ち","reason":"依存先の完了を待つ状態を日本語で明確に表せるため。"}
+{"schema":1,"term":"boundary","category":"replace","preferred":"境界","reason":"責務や入力の境目を表す一般的な日本語があるため。"}
+{"schema":1,"term":"build","category":"replace","preferred":"ビルド","reason":"ソフトウェアを構築する意味で定着したカタカナ語があるため。"}
+{"schema":1,"term":"C","category":"proper_noun","preferred":"C","reason":"C言語の正式名称であり、短い英字一文字を日本語へ置き換えないため。"}
+{"schema":1,"term":"Cask","category":"untranslated","preferred":"Cask","reason":"HomebrewでGUIアプリを配布する形式の正式な用語で、日本語の定訳がないため。"}
+{"schema":1,"term":"CGO","category":"untranslated","preferred":"CGO","reason":"GoからC言語機能を呼び出す仕組みを示す技術略語で、日本語の定訳がないため。"}
+{"schema":1,"term":"CLI","category":"untranslated","preferred":"CLI","reason":"コマンドラインインターフェースを示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"Cobra","category":"proper_noun","preferred":"Cobra","reason":"Go製CLIの解析ライブラリの正式名称であり、日本語訳がないため。"}
+{"schema":1,"term":"comment","category":"replace","preferred":"コメント","reason":"補足や意見を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"CommonJS","category":"proper_noun","preferred":"CommonJS","reason":"JavaScriptモジュール仕様の正式名称であるため。"}
+{"schema":1,"term":"contract","category":"replace","preferred":"契約","reason":"満たすべき取り決めを表す一般的な日本語があるため。"}
+{"schema":1,"term":"CSS","category":"untranslated","preferred":"CSS","reason":"スタイルシート言語を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"dependency","category":"replace","preferred":"依存関係","reason":"先行する作業との関係を表す一般的な日本語があるため。"}
+{"schema":1,"term":"description","category":"replace","preferred":"説明","reason":"対象の内容を記述する一般的な日本語があるため。"}
+{"schema":1,"term":"design","category":"replace","preferred":"設計","reason":"仕組みを組み立てる意味を表す一般的な日本語があるため。"}
+{"schema":1,"term":"dev","category":"replace","preferred":"開発担当","reason":"開発を担当する役割を日本語で明確に表せるため。"}
+{"schema":1,"term":"Developer ID","category":"proper_noun","preferred":"Developer ID","reason":"Appleのコード署名に用いる識別名の正式表記で、日本語へ訳さないため。"}
+{"schema":1,"term":"dispatch","category":"replace","preferred":"割り当てと起動","reason":"担当を決めてエージェントを起動する意味を表せるため。"}
+{"schema":1,"term":"domain","category":"replace","preferred":"ドメイン","reason":"対象領域を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"driver","category":"replace","preferred":"ドライバー","reason":"ソフトウェア接続部品を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"Epic","category":"replace","preferred":"エピック","reason":"大きな作業単位を表す日本語のカタカナ語があるため。"}
+{"schema":1,"term":"error","category":"replace","preferred":"エラー","reason":"異常を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"event","category":"replace","preferred":"イベント","reason":"発生した出来事を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"field","category":"replace","preferred":"項目","reason":"データの属性を表す一般的な日本語があるため。"}
+{"schema":1,"term":"Formula","category":"untranslated","preferred":"Formula","reason":"Homebrewのパッケージ定義形式を示す正式な用語で、日本語の定訳がないため。"}
+{"schema":1,"term":"Gatekeeper","category":"proper_noun","preferred":"Gatekeeper","reason":"macOSのアプリ検証機能の正式名称であり、日本語へ訳さないため。"}
+{"schema":1,"term":"Git","category":"proper_noun","preferred":"Git","reason":"分散型バージョン管理システムの正式名称であるため。"}
+{"schema":1,"term":"GitHub","category":"proper_noun","preferred":"GitHub","reason":"ソースコード共有サービスの正式名称であるため。"}
+{"schema":1,"term":"Go","category":"proper_noun","preferred":"Go","reason":"使用するプログラミング言語の正式名称であるため。"}
+{"schema":1,"term":"GoReleaser","category":"proper_noun","preferred":"GoReleaser","reason":"Go向けリリース自動化ツールの正式名称で、日本語訳がないため。"}
+{"schema":1,"term":"GPL","category":"proper_noun","preferred":"GPL","reason":"GNU General Public Licenseを示すライセンス名の正式表記で、日本語へ置き換えないため。"}
+{"schema":1,"term":"GraphQL","category":"proper_noun","preferred":"GraphQL","reason":"API問い合わせ言語および仕様の正式名称で、日本語訳が定着していないため。"}
+{"schema":1,"term":"handoff","category":"replace","preferred":"引き継ぎ","reason":"作業成果を次の担当へ渡す意味を表す一般的な日本語があるため。"}
+{"schema":1,"term":"Homebrew","category":"proper_noun","preferred":"Homebrew","reason":"macOS向けパッケージ管理サービスの正式名称で、日本語へ訳さないため。"}
+{"schema":1,"term":"HTML","category":"untranslated","preferred":"HTML","reason":"ハイパーテキスト記述言語を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"HTTP","category":"untranslated","preferred":"HTTP","reason":"ウェブ通信規約を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"implementation","category":"replace","preferred":"実装","reason":"仕様をコードに反映する意味を表す一般的な日本語があるため。"}
+{"schema":1,"term":"JavaScript","category":"proper_noun","preferred":"JavaScript","reason":"使用するプログラミング言語の正式名称であるため。"}
+{"schema":1,"term":"JSON","category":"untranslated","preferred":"JSON","reason":"データ交換形式を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"JSONL","category":"untranslated","preferred":"JSONL","reason":"改行区切りJSON形式を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"label","category":"replace","preferred":"ラベル","reason":"分類名を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"lifecycle","category":"replace","preferred":"ライフサイクル","reason":"状態の一連の過程を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"lint","category":"replace","preferred":"静的検査","reason":"コードや文書を機械的に確認する意味を日本語で表せるため。"}
+{"schema":1,"term":"Linux","category":"proper_noun","preferred":"Linux","reason":"オペレーティングシステムの正式名称であり、日本語へ訳さないため。"}
+{"schema":1,"term":"macOS","category":"proper_noun","preferred":"macOS","reason":"Apple製オペレーティングシステムの正式名称で、日本語へ訳さないため。"}
+{"schema":1,"term":"Markdown","category":"proper_noun","preferred":"Markdown","reason":"文書記法の正式名称であるため。"}
+{"schema":1,"term":"migration","category":"replace","preferred":"マイグレーション","reason":"データや構成を移行する意味で定着したカタカナ語があるため。"}
+{"schema":1,"term":"MIT","category":"proper_noun","preferred":"MIT","reason":"MIT Licenseを示すライセンス名の正式表記で、日本語へ置き換えないため。"}
+{"schema":1,"term":"mutation","category":"replace","preferred":"更新操作","reason":"データを変更する操作を日本語で明確に表せるため。"}
+{"schema":1,"term":"NFC","category":"untranslated","preferred":"NFC","reason":"Unicode正規化形式を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"Node.js","category":"proper_noun","preferred":"Node.js","reason":"JavaScript実行環境の正式名称であるため。"}
+{"schema":1,"term":"npm","category":"proper_noun","preferred":"npm","reason":"Node.jsのパッケージ管理ツールの正式名称であるため。"}
+{"schema":1,"term":"OData","category":"untranslated","preferred":"OData","reason":"データ連携プロトコルの正式名称で、日本語訳が定着していないため。"}
+{"schema":1,"term":"owner","category":"replace","preferred":"所有者","reason":"成果物を管理する担当を表す一般的な日本語があるため。"}
+{"schema":1,"term":"payload","category":"replace","preferred":"ペイロード","reason":"通信やイベントが運ぶデータを表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"phase","category":"replace","preferred":"段階","reason":"実装計画の区切りを表す一般的な日本語があるため。"}
+{"schema":1,"term":"plain text","category":"replace","preferred":"プレーンテキスト","reason":"装飾を持たない文字列を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"priority","category":"replace","preferred":"優先順位","reason":"作業の順序を表す一般的な日本語があるため。"}
+{"schema":1,"term":"projection","category":"replace","preferred":"現在状態表","reason":"現在の状態を保持する表を日本語で明確に表せるため。"}
+{"schema":1,"term":"PyPI","category":"proper_noun","preferred":"PyPI","reason":"Pythonパッケージ公開サービスの正式名称で、日本語へ訳さないため。"}
+{"schema":1,"term":"QA","category":"replace","preferred":"品質保証担当","reason":"品質保証を担当する役割を表す明確な日本語があるため。"}
+{"schema":1,"term":"query","category":"replace","preferred":"クエリー","reason":"データ検索要求を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"read-only","category":"replace","preferred":"読み取り専用","reason":"変更できない操作の性質を日本語で明確に表せるため。"}
+{"schema":1,"term":"release","category":"replace","preferred":"リリース","reason":"利用可能な版を公開する意味で定着したカタカナ語があるため。"}
+{"schema":1,"term":"repository","category":"replace","preferred":"リポジトリ","reason":"ソースコードを管理する場所を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"retry","category":"replace","preferred":"再試行","reason":"失敗した処理をもう一度行う意味を表せるため。"}
+{"schema":1,"term":"RFC 3339","category":"untranslated","preferred":"RFC 3339","reason":"日時表現規格の番号付き正式表記で、簡潔な日本語訳がないため。"}
+{"schema":1,"term":"RFC 4180","category":"untranslated","preferred":"RFC 4180","reason":"CSV形式規格の番号付き正式表記で、簡潔な日本語訳がないため。"}
+{"schema":1,"term":"role","category":"replace","preferred":"役割","reason":"担当の種類を表す一般的な日本語があるため。"}
+{"schema":1,"term":"root","category":"replace","preferred":"統括役","reason":"全体を調整する役割を日本語で明確に表せるため。"}
+{"schema":1,"term":"Rust","category":"proper_noun","preferred":"Rust","reason":"プログラミング言語の正式名称であり、日本語へ訳さないため。"}
+{"schema":1,"term":"schema","category":"replace","preferred":"スキーマ","reason":"データ構造を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"scope","category":"replace","preferred":"範囲","reason":"対象となる広がりを表す一般的な日本語があるため。"}
+{"schema":1,"term":"SHA-256","category":"untranslated","preferred":"SHA-256","reason":"ハッシュアルゴリズムの規格名で、日本語の定訳がないため。"}
+{"schema":1,"term":"SQL","category":"untranslated","preferred":"SQL","reason":"データベース操作言語を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"SQLite","category":"proper_noun","preferred":"SQLite","reason":"使用する組み込みデータベースの正式名称であるため。"}
+{"schema":1,"term":"status","category":"replace","preferred":"状態","reason":"対象の現在の状況を表す一般的な日本語があるため。"}
+{"schema":1,"term":"Tap","category":"untranslated","preferred":"Tap","reason":"Homebrewの配布定義を示す正式な用語で、日本語の定訳がないため。"}
+{"schema":1,"term":"tech lead","category":"replace","preferred":"技術責任者","reason":"技術面を統括する役割を日本語で明確に表せるため。"}
+{"schema":1,"term":"test","category":"replace","preferred":"テスト","reason":"動作を確認する意味で定着したカタカナ語があるため。"}
+{"schema":1,"term":"textlint","category":"proper_noun","preferred":"textlint","reason":"使用する文書静的検査ツールの正式名称であるため。"}
+{"schema":1,"term":"timeout","category":"replace","preferred":"タイムアウト","reason":"処理を待つ上限時間を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"title","category":"replace","preferred":"題名","reason":"文書や作業の名称を表す一般的な日本語があるため。"}
+{"schema":1,"term":"transaction","category":"replace","preferred":"トランザクション","reason":"一体として扱うデータ処理を表す定着したカタカナ語があるため。"}
+{"schema":1,"term":"Unicode","category":"proper_noun","preferred":"Unicode","reason":"文字コード標準の正式名称であるため。"}
+{"schema":1,"term":"Unix","category":"proper_noun","preferred":"Unix","reason":"オペレーティングシステム系統の正式名称で、日本語へ訳さないため。"}
+{"schema":1,"term":"URI","category":"untranslated","preferred":"URI","reason":"リソース識別子規格の略語で、日本語の簡潔な代替表記がないため。"}
+{"schema":1,"term":"URL","category":"untranslated","preferred":"URL","reason":"ウェブ上の場所を示す技術文書の略語として定着しているため。"}
+{"schema":1,"term":"UTF-8","category":"untranslated","preferred":"UTF-8","reason":"Unicodeの符号化方式を示す技術文書の名称として定着しているため。"}
+{"schema":1,"term":"UUID","category":"untranslated","preferred":"UUID","reason":"汎用一意識別子形式の規格略語で、日本語の定訳がないため。"}
+{"schema":1,"term":"WAL","category":"untranslated","preferred":"WAL","reason":"SQLiteの先行書き込みログ方式を示す略語として定着しているため。"}
+{"schema":1,"term":"warning","category":"replace","preferred":"警告","reason":"注意を促す状態を表す一般的な日本語があるため。"}
+{"schema":1,"term":"Web UI","category":"replace","preferred":"ウェブ画面","reason":"ウェブ上の利用画面を日本語で明確に表せるため。"}
+{"schema":1,"term":"Windows","category":"proper_noun","preferred":"Windows","reason":"Microsoft製オペレーティングシステムの正式名称で、日本語へ訳さないため。"}
+{"schema":1,"term":"workflow","category":"replace","preferred":"作業手順","reason":"作業の流れを表す一般的な日本語があるため。"}
+{"schema":1,"term":"YAML","category":"untranslated","preferred":"YAML","reason":"設定記述形式を示す技術文書の名称として定着しているため。"}

@@ -1,13 +1,12 @@
-# ADR-010: GitHub Releasesを正本、Homebrew Formulaを導線にする
+# ADR-010: GitHubのリリースを正本、HomebrewのFormulaを導線にする
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
-Release archiveを配布の正本とし、macOS/Linux向けにHomebrew Formulaを追加する。Cask、npm、PyPIはv1で使わない。
+リリースアーカイブを配布の正本とし、macOS/Linux向けにHomebrewのFormulaを追加する。Cask、npm、PyPIは `v1` で使わない。
 
-## Consequences
+## 影響
 
-- 言語runtimeへの依存がない。
-- WindowsはRelease archiveを使う。
-
+- 言語の実行環境への依存がない。
+- Windowsはリリースアーカイブを使う。

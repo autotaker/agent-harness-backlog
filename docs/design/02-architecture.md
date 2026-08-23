@@ -25,13 +25,13 @@ flowchart LR
 
 | レイヤー | 責務 |
 |---|---|
-| CLI Adapter | 引数解析、入力検証、出力形式選択、exit code変換 |
-| Application Service | ユースケースの処理順序、トランザクション境界 |
-| Domain Rules | 状態遷移、依存充足、循環禁止、assignee規則 |
-| SQLite Store | SQL実行、row mapping、migration、DB設定 |
-| Query Service | 読み取り専用SQLの検証・実行・動的行出力 |
-| Read Model Service | Kanban/List/Timeline用の問い合わせ |
-| HTTP Server | loopback HTTP、静的アセット、read-only JSON API |
+| CLIアダプター | 引数解析、入力検証、出力形式選択、終了コード変換 |
+| アプリケーションサービス | ユースケースの処理順序、トランザクション境界 |
+| ドメインルール | 状態遷移、依存充足、循環禁止、担当者規則 |
+| SQLite保存層 | SQL実行、行の対応付け、マイグレーション、データベース設定 |
+| クエリーサービス | 読み取り専用SQLの検証・実行・動的行出力 |
+| 読み取りモデルサービス | カンバン・一覧・時系列画面への問い合わせ |
+| HTTPサーバー | ループバックHTTP、静的アセット、読み取り専用のJSON API |
 
 ## 3. 書き込み処理
 
@@ -55,10 +55,10 @@ sequenceDiagram
 
 ## 4. 読み取り処理
 
-- 通常の `show/list/events` は型付きRepositoryを使う。
-- `query` は型へマッピングせず、SQLiteの動的な列集合をformatterへ渡す。
-- Web UIは書き込みAPIを持たず、read modelを利用する。
-- 物理テーブルより互換性のあるSQL viewを公開契約とする。
+- 通常の `show/list/events` は型付きリポジトリを使う。
+- `query` は型へ対応付けず、SQLiteの動的な列集合を整形器へ渡す。
+- ウェブ画面は書き込みAPIを持たず、読み取りモデルを利用する。
+- 物理テーブルより互換性のあるSQLビューを公開契約とする。
 
 ## 5. ソース構成案
 
@@ -84,17 +84,17 @@ web/
 | 項目 | 選択 |
 |---|---|
 | 言語 | Go |
-| DB API | `database/sql` |
-| SQLite driver | CGO不要のpure Go driver |
-| CLI parser | Cobra相当のsubcommand対応ライブラリ |
-| Web | `net/http` + `html/template` + 小量のvanilla JS |
-| Asset | `embed` |
-| Migration | バイナリ内の番号付きSQL |
-| Release | GoReleaser相当の自動化 |
+| データベースAPI | `database/sql` |
+| SQLiteドライバー | ネイティブコード連携不要の純粋なGo製ドライバー |
+| CLIパーサー | Cobra相当のサブコマンド対応ライブラリ |
+| ウェブ | `net/http` + `html/template` + 少量の標準JavaScript |
+| アセット | `embed` |
+| マイグレーション | バイナリ内の番号付きSQL |
+| リリース | GoReleaser相当の自動化 |
 
 ## 7. 設計境界
 
 - SQLiteは正本だが、外部プログラムによる直接書き込みはサポートしない。
-- イベントログは監査・分析用であり、v1では完全なEvent Sourcingを保証しない。
-- CLIのJSONと公開SQL viewを互換性契約とする。
-- Web内部APIはv1では外部向け安定APIに含めない。
+- イベントログは監査・分析用であり、第1版では完全なイベントソーシングを保証しない。
+- CLIのJSONと公開SQLビューを互換性契約とする。
+- ウェブ内部APIは第1版では外部向け安定APIに含めない。

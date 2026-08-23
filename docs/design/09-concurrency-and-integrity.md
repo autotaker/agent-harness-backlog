@@ -2,14 +2,14 @@
 
 ## 1. SQLite実行モデル
 
-- journal modeはWAL。
-- 複数readerと単一writerを想定する。
-- CLI mutationとread-only Web serverは同時利用可能とする。
-- network filesystem上の同時writerは対象外とする。
+- ジャーナルモードはWAL。
+- 複数の読み取り側と単一の書き込み側を想定する。
+- CLIの更新操作と読み取り専用ウェブサーバーは同時利用可能とする。
+- ネットワークファイルシステム上の同時書き込みは対象外とする。
 
-## 2. mutation transaction
+## 2. 更新操作のトランザクション
 
-すべてのmutationは次の順序で処理する。
+すべての更新操作は次の順序で処理する。
 
 ```text
 1. BEGIN IMMEDIATE
@@ -23,11 +23,11 @@
 9. COMMIT
 ```
 
-失敗時はすべてrollbackする。
+失敗時はすべてロールバックする。
 
 ## 3. 楽観ロック
 
-更新SQLはversionを条件へ含める。
+更新SQLは `version` を条件へ含める。
 
 ```sql
 UPDATE backlogs
@@ -40,20 +40,20 @@ WHERE id = :id
   AND version = :expected_version;
 ```
 
-更新件数が0なら、not foundとversion conflictを追加SELECTで判別する。
+更新件数が0なら、見つからない場合と版の競合を追加の `SELECT` で判別する。
 
-- 一つの操作がN件のeventを生成する場合、versionはN増加する。
-- `--if-version` を省略してもtransaction内で取得したversionを使う。
-- `--if-version` 指定時は呼び出し側が見たrevisionとの一致も検証する。
+- 一つの操作が `N` 件のイベントを生成する場合、`version` は `N` 増加する。
+- `--if-version` を省略してもトランザクション内で取得した `version` を使う。
+- `--if-version` 指定時は呼び出し側が見たリビジョンとの一致も検証する。
 
-## 4. event sequence
+## 4. イベント連番
 
 - 作成時: `backlogs.version = 1`, `created.sequence = 1`
-- 変更時: N件のeventへ `old_version + 1 ... old_version + N` を割り当てる。
-- event INSERT後にcommitする。
-- UNIQUE `(backlog_id, sequence)` が重複を防ぐ。
+- 変更時: `N` 件のイベントへ `old_version + 1 ... old_version + N` を割り当てる。
+- イベントを `INSERT` した後にコミットする。
+- `UNIQUE` `(backlog_id, sequence)` が重複を防ぐ。
 
-## 5. dependency追加
+## 5. 依存関係の追加
 
 ```mermaid
 flowchart TD
@@ -92,40 +92,40 @@ WHERE id = :backlog_id
 LIMIT 1;
 ```
 
-## 6. start競合
+## 6. `start` 競合
 
-`start` は次を一つのtransaction内で確認する。
+`start` は次を一つのトランザクション内で確認する。
 
-1. statusが `open`
-2. 未充足dependencyが0
-3. assigneeがNULLまたはactorと同じ
-4. versionが期待値と一致
+1. `status` が `open`
+2. 未充足依存関係が0
+3. `assignee` が `NULL` または `actor` と同じ
+4. `version` が期待値と一致
 
-条件成立後、必要ならassignee設定とstatus変更を行う。assignee設定とstatus変更は一回の操作だが、イベントは次の2件を発生させる。
+条件成立後、必要なら `assignee` 設定と `status` 変更を行う。`assignee` 設定と `status` 変更は一回の操作だが、イベントは次の2件を発生させる。
 
-1. `assigned`（assigneeがNULLだった場合）
+1. `assigned`（`assignee` が `NULL` だった場合）
 2. `status_changed`
 
-この場合versionは2増加する。CLI応答は最終versionと2件のeventをsequence順で返す。
+この場合 `version` は2増加する。CLI応答は最終 `version` と2件のイベントを連番順で返す。
 
-複数eventを生成する操作は、一つのoperation timestampを共有し、次の順序へ固定する。
+複数のイベントを生成する操作は、一つの操作時刻を共有し、次の順序へ固定する。
 
-| 操作 | event順序 |
+| 操作 | イベント順序 |
 |---|---|
-| `start` + 自動assign | `assigned` → `status_changed` |
+| `start` + 自動割り当て | `assigned` → `status_changed` |
 | `release --unassign` | `status_changed` → `assigned` |
-| Epic変更 + metadata変更 | `epic_changed` → `metadata_changed` |
+| エピック変更 + `metadata` 変更 | `epic_changed` → `metadata_changed` |
 
 ### 代替案
 
-一操作一イベントへまとめるとevent typeの意味が曖昧になるため採用しない。
+一操作一イベントへまとめるとイベント種別の意味が曖昧になるため採用しない。
 
-## 7. busy handling
+## 7. ビジー状態の処理
 
 - `busy_timeout = 5000ms`
-- `SQLITE_BUSY` は短いjitter付きbackoffで最大3回retryする。
-- domain conflictやversion conflictはretryしない。
-- retryしても成功しない場合はDB busyとして明示する。
+- `SQLITE_BUSY` は短いジッター付きバックオフで最大3回再試行する。
+- ドメイン競合や版の競合は再試行しない。
+- 再試行しても成功しない場合はデータベースが使用中であることを明示する。
 
 ## 8. 整合性診断
 
@@ -133,18 +133,18 @@ LIMIT 1;
 
 - `PRAGMA integrity_check`
 - `PRAGMA foreign_key_check`
-- migration checksum
+- マイグレーションのチェックサム
 - `backlogs.version == MAX(event.sequence)`
-- event sequenceが1から連続している
-- statusとclosed_atの整合
-- dependencyの自己参照
-- dependencyのcross-Epic参照
-- dependencyの循環
-- event payloadのtype/version別validation
+- イベントの連番が1から連続している
+- `status` と `closed_at` の整合
+- 依存関係の自己参照
+- 依存関係のエピックをまたぐ参照
+- 依存関係の循環
+- イベントペイロードの種別と版ごとの検証
 
 ## 9. 障害時原則
 
-- 不明なevent versionがあってもreadは継続できる。
-- payloadが壊れている場合はdoctor失敗とし、自動修復しない。
-- DB破損時は自動的にeventから再構築しない。
-- repair commandはv1に含めない。
+- 不明なイベント版があっても読み取りは継続できる。
+- ペイロードが壊れている場合は `doctor` が失敗したものとし、自動修復しない。
+- データベース破損時は自動的にイベントから再構築しない。
+- 修復コマンドは `v1` に含めない。

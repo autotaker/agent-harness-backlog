@@ -1,0 +1,15 @@
+{
+  "name": "agent-harness-backlog",
+  "private": true,
+  "packageManager": "npm@11.18.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "lint:docs": "node tools/textlint/run.js",
+    "test:docs": "node --test tools/textlint-tests/*.test.js"
+  },
+  "devDependencies": {
+    "textlint": "15.8.0"
+  }
+}

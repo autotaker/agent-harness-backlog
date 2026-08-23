@@ -2,28 +2,28 @@
 
 ## 1. 目的と適用範囲
 
-- 本ガイドラインは、Agent BacklogのWeb UIで返すHTMLとGo templateへ適用する。
-- v1のWeb UIは、BacklogをKanban、Timeline、List、詳細画面で確認する読み取り専用UIである。
+- 本ガイドラインは、Agent Backlogのウェブ画面で返すHTMLとGoテンプレートへ適用する。
+- 第1版のウェブ画面は、バックログをカンバン、タイムライン、一覧、詳細画面で確認する読み取り専用画面である。
 - HTMLは、JavaScriptやCSSが読み込めない場合にも文書構造と主要情報を理解できるようにする。
-- 要件定義、Web UI仕様、セキュリティ設計、ADR-009を本ガイドラインより優先する。
-- UIからEpic、Backlog、dependency、assignee、status、commentを変更する機能は追加しない。
-- 通常動作で外部ネットワークへ接続せず、HTML、CSS、JavaScript、画像、fontを単一バイナリへ埋め込む。
+- 要件定義、ウェブ画面仕様、セキュリティ設計、`ADR-009`を本ガイドラインより優先する。
+- 画面からエピック、バックログ、依存関係、担当者、状態、コメントを変更する機能は追加しない。
+- 通常動作で外部ネットワークへ接続せず、HTML、CSS、JavaScript、画像、フォントを単一バイナリへ埋め込む。
 
 ## 2. 文書の基本構造
 
 - すべての文書を`<!doctype html>`から開始する。
 - ルート要素には`<html lang="ja">`を指定する。
 - `<meta charset="utf-8">`は`head`の先頭付近に置く。
-- viewportは`<meta name="viewport" content="width=device-width, initial-scale=1">`を指定する。
+- ビューポートは`<meta name="viewport" content="width=device-width, initial-scale=1">`を指定する。
 - 各ページに内容を特定できる`title`を設定する。
 - `title`は「画面名 - Agent Backlog」の順にし、すべての画面で同じ値にしない。
 - `body`直下は、原則として`header`、`main`、必要な場合の`footer`で構成する。
 - ページ固有の主要内容は一つの`main`へ置き、複数の`main`を作らない。
 - グローバルな画面切り替えには`nav`を使い、`aria-label`で目的を示す。
-- 独立して意味を持つBacklogカードやeventには`article`を検討する。
+- 独立して意味を持つバックログカードやイベントには`article`を検討する。
 - 内容のまとまりには見出しを伴う`section`を使う。
 - 補足情報だけを表す場合は`aside`を使う。
-- `div`と`span`は、適切なsemantic要素がない場合のレイアウトまたは短い装飾単位に限る。
+- `div`と`span`は、適切な意味要素がない場合のレイアウトまたは短い装飾単位に限る。
 
 ## 3. 見出しとランドマーク
 
@@ -31,168 +31,168 @@
 - 見出しレベルは文書階層に従い、見た目を理由に`h2`から`h4`へ飛ばさない。
 - 見た目の大きさはCSSで調整し、見出しレベルで調整しない。
 - 空の見出しや、アイコンだけの見出しを作らない。
-- Kanbanの各status列、Timelineの日付group、詳細画面の各領域には適切な見出しを付ける。
+- カンバンの各状態列、タイムラインの日付グループ、詳細画面の各領域には適切な見出しを付ける。
 - 同名見出しが繰り返される場合は、支援技術でも対象を識別できる文脈を与える。
 - スキップリンクをページ先頭に置き、`main`へ直接移動できるようにする。
-- `header`、`nav`、`main`、`footer`をARIA roleで重複指定しない。
+- `header`、`nav`、`main`、`footer`を`role`属性で重複指定しない。
 
 ## 4. 要素の選択
 
 - 別URLへの移動には`a`を使う。
 - 現在のページ内で状態を変える操作には`button type="button"`を使う。
-- reloadはbutton、Backlog詳細への移動はlinkとして実装する。
-- click handler付きの`div`や`span`を操作要素として使わない。
-- linkをbutton風に、buttonをlink風に見せる場合も、要素の意味は実際の動作に合わせる。
+- 再読み込みはボタン、バックログ詳細への移動はリンクとして実装する。
+- クリック処理付きの`div`や`span`を操作要素として使わない。
+- リンクをボタン風に、ボタンをリンク風に見せる場合も、要素の意味は実際の動作に合わせる。
 - 箇条書きは`ul`または`ol`、用語と値の組は`dl`を使う。
-- 日時は`time`要素で表し、`datetime`には機械可読なRFC 3339値を設定する。
-- ID、status、event typeなど短い識別子は、必要に応じて`code`で表現する。
+- 日時は`time`要素で表し、`datetime`には協定世界時の固定ミリ秒精度で表す機械可読なRFC 3339値を設定する。
+- 識別子、状態、イベント種別など短い識別子は、必要に応じて`code`で表現する。
 - 引用でないテキストを見た目のためだけに`blockquote`へ入れない。
 - 改行や余白の調整に`br`や空要素を連続使用しない。
 
 ## 5. 命名と属性
 
-- `id`は文書内で一意とし、用途が分かるkebab-caseを使う。
-- CSS classは見た目ではなく役割を表すkebab-caseを使う。
-- JavaScriptが参照するhookは、CSS classと分離して`data-*`属性で表す。
-- 自動テスト用selectorは`data-testid`を必要最小限にし、roleやaccessible nameを優先する。
-- Backlog IDは画面表示で`BL-<id>`に統一し、生の整数だけで文脈を失わせない。
-- `data-*`へdescription、comment、event payloadなどの長文や機密になり得る値を複製しない。
-- boolean属性は`disabled="false"`のように書かず、不要な場合は属性自体を省略する。
-- language、direction、状態など標準属性で表せる情報を独自属性で置き換えない。
-- class名に永続statusを使う場合は`status-open`のように名前空間を付ける。
-- `actionable`と`blocked`を永続statusと同じ属性名で扱わず、availabilityとして区別する。
+- `id`は文書内で一意とし、用途が分かるケバブケースを使う。
+- CSSクラスは見た目ではなく役割を表すケバブケースを使う。
+- JavaScriptが参照するフックは、CSSクラスと分離して`data-*`属性で表す。
+- 自動テスト用セレクターは`data-testid`を必要最小限にし、役割やアクセシブルな名前を優先する。
+- バックログ識別子は画面表示で`BL-<id>`に統一し、生の整数だけで文脈を失わせない。
+- `data-*`へ説明、コメント、イベントペイロードなどの長文や機密になり得る値を複製しない。
+- 真偽値属性は`disabled="false"`のように書かず、不要な場合は属性自体を省略する。
+- 言語、方向、状態など標準属性で表せる情報を独自属性で置き換えない。
+- クラス名に永続状態を使う場合は`status-open`のように名前空間を付ける。
+- `actionable`と`blocked`を永続状態と同じ属性名で扱わず、利用可能性として区別する。
 
 ## 6. Go `html/template`
 
 - HTML生成には`html/template`を使い、`text/template`でHTMLを生成しない。
-- templateは起動時にparseし、requestごとのparseを避ける。
-- template parse errorは起動または初期化時に検出し、不完全な画面を返さない。
-- 共通layout、部分template、ページtemplateの責務を分ける。
-- template名は`layout`、`backlog-list`、`backlog-detail`のように用途を明確にする。
-- templateへ渡す値は画面専用のview modelへまとめ、DB rowやdomain entityを無制限に公開しない。
-- 表示済み文字列を組み立てる処理は可能な限りGo側で型付きにし、template内の分岐を小さく保つ。
-- template内でdomain ruleやavailabilityを再計算しない。
-- `{{if}}`、`{{range}}`、template呼び出しを中心にし、複雑なtemplate functionを増やさない。
-- mapの動的keyへ依存せず、必要なfieldを持つstructを使う。
-- 欠損値の表示方針をview modelで明示し、`<no value>`を画面へ出さない。
-- URLはserver側で許可した内部pathから生成し、ユーザー入力をschemeやhostとして使わない。
+- テンプレートは起動時に解析し、要求ごとの解析を避ける。
+- テンプレート解析エラーは起動または初期化時に検出し、不完全な画面を返さない。
+- 共通レイアウト、部分テンプレート、ページテンプレートの責務を分ける。
+- テンプレート名は`layout`、`backlog-list`、`backlog-detail`のように用途を明確にする。
+- テンプレートへ渡す値は画面専用の表示モデルへまとめ、データベースの行やドメインエンティティを無制限に公開しない。
+- 表示済み文字列を組み立てる処理は可能な限りGo側で型付きにし、テンプレート内の分岐を小さく保つ。
+- テンプレート内でドメイン規則や利用可能性を再計算しない。
+- `{{if}}`、`{{range}}`、テンプレート呼び出しを中心にし、複雑なテンプレート関数を増やさない。
+- マップの動的キーへ依存せず、必要な項目を持つ構造体を使う。
+- 欠損値の表示方針を表示モデルで明示し、`<no value>`を画面へ出さない。
+- URLはサーバー側で許可した内部パスから生成し、ユーザー入力をスキームやホストとして使わない。
 
-## 7. XSSと出力エスケープ
+## 7. スクリプト注入と出力エスケープ
 
-- title、description、short description、actor、assignee、comment、event payloadは常に未信頼入力として扱う。
-- 未信頼入力は通常の`{{.Field}}`で出力し、`html/template`のcontextual escapingを維持する。
-- commentやdescriptionをMarkdownまたはHTMLとして解釈しない。
-- 改行を保持する場合はplain textをescapeしたまま、CSSの`white-space: pre-wrap`を使う。
-- 未信頼入力をHTML属性名、要素名、JavaScript、CSS、template actionへ埋め込まない。
+- 題名、説明、短い説明、実行者、担当者、コメント、イベントペイロードは常に未信頼入力として扱う。
+- 未信頼入力は通常の`{{.Field}}`で出力し、`html/template`の文脈依存エスケープを維持する。
+- コメントや説明をMarkdownまたはHTMLとして解釈しない。
+- 改行を保持する場合はプレーンテキストをエスケープしたまま、CSSの`white-space: pre-wrap`を使う。
+- 未信頼入力をHTML属性名、要素名、JavaScript、CSS、テンプレート操作へ埋め込まない。
 - `template.HTML`、`template.JS`、`template.CSS`、`template.URL`は原則禁止する。
 - 安全化型が必要な場合は固定文字列だけを生成する小さな関数に閉じ、レビューで入力経路を確認する。
-- `printf`や文字列連結でHTML fragmentを生成してtemplateへ渡さない。
-- event payloadのraw表示は`pre`と`code`へplain textとして出力し、HTMLとして展開しない。
+- `printf`や文字列連結でHTML断片を生成してテンプレートへ渡さない。
+- イベントペイロードの生表示は`pre`と`code`へプレーンテキストとして出力し、HTMLとして展開しない。
 - JSONをHTMLへ埋め込むより、内部JSON APIから取得する設計を優先する。
-- JSONをscript要素へ直接埋め込まない。
+- JSONを`script`要素へ直接埋め込まない。
 - `href`と`src`へユーザー指定URLをそのまま設定しない。
 - `target="_blank"`は原則使わず、必要な場合は`rel="noopener noreferrer"`を付ける。
-- inline event handler、`javascript:` URL、`srcdoc`を使わない。
-- inline scriptとinline styleを追加せず、埋め込んだ静的assetを参照する。
-- CSPでinline scriptを禁止できる構造を保つ。
+- インラインイベント処理、`javascript:` URL、`srcdoc`を使わない。
+- インラインスクリプトとインラインスタイルを追加せず、埋め込んだ静的資産を参照する。
+- コンテンツセキュリティポリシーでインラインスクリプトを禁止できる構造を保つ。
 
-## 8. 読み取り専用Web UI
+## 8. 読み取り専用ウェブ画面
 
-- v1ではmutation用のform、button、endpointを追加しない。
-- HTTP methodを問わず、HTMLから作成、更新、削除、状態遷移を誘発しない。
-- filter、search、view切り替えは読み取り操作として扱い、URL query parameterへ保存する。
-- filter formは`method="get"`を明示する。
-- formの`action`は同一originの読み取り画面に限定する。
-- 「編集」「完了」「assign」など、実行できると誤認させるdisabled buttonを置かない。
-- 更新方法を案内する場合は、再利用可能なCLI command例をplain textまたは`code`で示す。
-- CLI commandにDB由来の未信頼文字列をshell-escaped済みと誤認させて埋め込まない。
-- 手動reloadは現在のfilterとviewを保持する。
-- pollingを行う場合は5秒以上の間隔とし、非表示tabでは停止する。
+- 第1版では更新操作用のフォーム、ボタン、エンドポイントを追加しない。
+- HTTPメソッドを問わず、HTMLから作成、更新、削除、状態遷移を誘発しない。
+- 絞り込み、検索、画面切り替えは読み取り操作として扱い、URLのクエリパラメーターへ保存する。
+- 絞り込みフォームは`method="get"`を明示する。
+- フォームの`action`は同一オリジンの読み取り画面に限定する。
+- 「編集」「完了」「担当者の割り当て」など、実行できると誤認させる無効化ボタンを置かない。
+- 更新方法を案内する場合は、再利用可能なCLIコマンド例をプレーンテキストまたは`code`で示す。
+- CLIコマンドにデータベース由来の未信頼文字列をシェルエスケープ済みと誤認させて埋め込まない。
+- 手動再読み込みは現在の絞り込みと画面を保持する。
+- 定期取得を行う場合は5秒以上の間隔とし、非表示タブでは停止する。
 - 読み込み中、空データ、通信失敗、再読み込み後の成功を区別して表示する。
-- JavaScriptが無効でも、server-rendered shellと説明から画面の目的が分かるようにする。
+- JavaScriptが無効でも、サーバー描画した外枠と説明から画面の目的が分かるようにする。
 
 ## 9. フォームとフィルター
 
-- すべての入力に可視labelを関連付ける。
-- labelの`for`とcontrolの`id`を一致させる。
-- placeholderをlabelの代わりに使わない。
-- Epic、assignee、status、event typeの候補が有限なら`select`を優先する。
-- text searchには`type="search"`と内容を表す`name`を使う。
+- すべての入力に可視ラベルを関連付ける。
+- ラベルの`for`と操作部品の`id`を一致させる。
+- プレースホルダーをラベルの代わりに使わない。
+- エピック、担当者、状態、イベント種別の候補が有限なら`select`を優先する。
+- テキスト検索には`type="search"`と内容を表す`name`を使う。
 - 日付範囲には一貫した入力形式と説明を与える。
-- query parameter名は内部APIまたはroute仕様と揃え、画面ごとに別名を作らない。
-- filter適用buttonのaccessible nameを具体的にする。
-- resetは現在地を失わせず、filter queryだけを除去するlinkとして実装できる。
-- validation errorは該当controlの近くと画面上部の要約で識別できるようにする。
-- error textを`aria-describedby`でcontrolへ関連付ける。
-- invalidな値を受け取っても500にせず、値を安全に表示または既定値へ戻す。
-- autofocusは予期せずfocusを奪うため原則使わない。
+- クエリーパラメーター名は内部APIまたは経路仕様と揃え、画面ごとに別名を作らない。
+- 絞り込み適用ボタンのアクセシブルな名前を具体的にする。
+- リセットは現在地を失わせず、絞り込みクエリーだけを除去するリンクとして実装できる。
+- 検証エラーは該当操作部品の近くと画面上部の要約で識別できるようにする。
+- エラーテキストを`aria-describedby`で操作部品へ関連付ける。
+- 不正な値を受け取っても500にせず、値を安全に表示または既定値へ戻す。
+- 自動フォーカスは予期せずフォーカスを奪うため原則使わない。
 
 ## 10. 表と一覧
 
-- 行列関係を持つList viewにはtableを使い、CSS gridで表を再実装しない。
-- tableには内容を説明する`caption`を付ける。
-- column headerは`th scope="col"`、必要なrow headerは`th scope="row"`を使う。
-- 見た目のためだけの空columnを作らない。
-- ID、Epic、Title、Status、Availability、Assignee、Dependencies、Version、Updatedの意味を維持する。
-- sort状態を提供する場合は対象headerへ`aria-sort`を設定する。
-- 狭い画面で横scrollさせる場合も、focus indicatorとcolumnの対応を失わせない。
-- 表だけに情報を閉じず、空の場合は「該当するBacklogはありません」と明示する。
-- Timelineは時系列のlistとして構造化し、日付groupと各eventの順序をDOMでも保つ。
-- Kanbanの列順はOpen、In Progress、Done、Cancelledとし、見た目とDOM順を一致させる。
+- 行列関係を持つ一覧画面には表を使い、CSSグリッドで表を再実装しない。
+- 表には内容を説明する`caption`を付ける。
+- 列見出しは`th scope="col"`、必要な行見出しは`th scope="row"`を使う。
+- 見た目のためだけの空列を作らない。
+- 識別子、エピック、題名、状態、利用可能性、担当者、依存関係、版、更新日時の意味を維持する。
+- 並べ替え状態を提供する場合は対象見出しへ`aria-sort`を設定する。
+- 狭い画面で横スクロールさせる場合も、フォーカスインジケーターと列の対応を失わせない。
+- 表だけに情報を閉じず、空の場合は「該当するバックログはありません」と明示する。
+- タイムラインは時系列の一覧として構造化し、日付グループと各イベントの順序を文書オブジェクトモデルでも保つ。
+- カンバンの列順は`open`（未着手）、`in_progress`（進行中）、`done`（完了）、`cancelled`（取消済み）とし、見た目と文書順を一致させる。
 - CSSの視覚的並べ替えで読み上げ順を変更しない。
 
-## 11. statusとavailabilityの表示
+## 11. 状態と利用可能性の表示
 
-- 永続statusは`open`、`in_progress`、`done`、`cancelled`の4種類だけを表示する。
-- `actionable`と`blocked`はavailabilityとして表示し、statusと混同しない。
-- statusとavailabilityは色だけでなく、必ずテキストでも表す。
-- iconを併用する場合は装飾扱いにするか、重複しないaccessible nameを与える。
-- `blocked`には可能な範囲で未充足dependency数を併記する。
-- assigneeがない場合は空白のままにせず、「未割り当て」など統一した表示を使う。
-- nullableな値と読み込み失敗を同じ記号で表さない。
-- 日時の画面表示をlocal timeに変換しても、`datetime`には正規化した値を保持する。
-- badgeの文言は画面間で統一し、同じ状態に複数の表記を作らない。
+- 永続状態は`open`、`in_progress`、`done`、`cancelled`の4種類だけを表示する。
+- `actionable`と`blocked`は利用可能性として表示し、状態と混同しない。
+- 状態と利用可能性は色だけでなく、必ずテキストでも表す。
+- アイコンを併用する場合は装飾扱いにするか、重複しないアクセシブルな名前を与える。
+- `blocked`には可能な範囲で未充足依存関係数を併記する。
+- 担当者がない場合は空白のままにせず、「未割り当て」など統一した表示を使う。
+- `NULL`許容の値と読み込み失敗を同じ記号で表さない。
+- 日時の画面表示を現地時刻に変換しても、`datetime`には正規化した値を保持する。
+- バッジの文言は画面間で統一し、同じ状態に複数の表記を作らない。
 
 ## 12. アクセシビリティ
 
 - すべての操作をキーボードだけで実行できるようにする。
-- DOM順を自然なfocus順にし、正の`tabindex`を使わない。
-- focus indicatorを削除しない。
-- modalや独自comboboxは必要性がない限り導入せず、native要素を優先する。
-- 現在のviewを示すlinkには`aria-current`を使う。
-- iconだけのbuttonには動作を表すaccessible nameを付ける。
+- 文書順を自然なフォーカス順にし、正の`tabindex`を使わない。
+- フォーカスインジケーターを削除しない。
+- モーダルや独自コンボボックスは必要性がない限り導入せず、標準要素を優先する。
+- 現在の画面を示すリンクには`aria-current`を使う。
+- アイコンだけのボタンには動作を表すアクセシブルな名前を付ける。
 - 装飾画像は空の`alt`、意味のある画像は内容を説明する`alt`を付ける。
 - 文字色と背景色に十分なコントラストを確保する。
-- 色、位置、形だけでstatus、error、選択状態を伝えない。
-- `aria-*`はsemantic HTMLだけでは表現できない名前、関係、状態に限って使う。
-- native semanticsを不適切な`role`で上書きしない。
-- 非同期更新の通知は重要度に応じてlive regionを使い、頻繁なpolling結果を毎回読み上げない。
-- reload中にfocusを失わせず、完了後も利用者が操作していた位置を維持する。
-- zoom 200%および狭いviewportで内容や操作が欠落しないようにする。
-- motionを必須情報の表現に使わず、`prefers-reduced-motion`へ配慮できる構造にする。
+- 色、位置、形だけで状態、エラー、選択状態を伝えない。
+- `aria-*`は意味のあるHTMLだけでは表現できない名前、関係、状態に限って使う。
+- 標準要素の意味を不適切な`role`で上書きしない。
+- 非同期更新の通知は重要度に応じてライブ領域を使い、頻繁な定期取得結果を毎回読み上げない。
+- 再読み込み中にフォーカスを失わせず、完了後も利用者が操作していた位置を維持する。
+- 拡大200%および狭いビューポートで内容や操作が欠落しないようにする。
+- 動きを必須情報の表現に使わず、`prefers-reduced-motion`へ配慮できる構造にする。
 
 ## 13. エラー、空状態、進行状態
 
-- HTTP error pageにも文書title、`h1`、戻り先を用意する。
-- error messageへdescription、comment本文、SQL全文、内部stack traceを出さない。
+- HTTPエラーページにも文書の題名、`h1`、戻り先を用意する。
+- エラーメッセージへ説明、コメント本文、SQL全文、内部スタックトレースを出さない。
 - 通信失敗時は失敗した対象と再試行方法を明示する。
-- empty stateとfilter結果0件を区別する。
-- loading表示だけに依存せず、長時間継続した場合の失敗状態を用意する。
-- skeleton UIを使う場合も、実データと誤認させず支援技術へ不要に読み上げさせない。
-- 404では存在しないBacklog IDを安全に表示し、HTMLとして解釈しない。
-- 予期しないenum値は無言で既知statusへ変換せず、不明であることを安全に表す。
+- 空状態と絞り込み結果0件を区別する。
+- 読み込み表示だけに依存せず、長時間継続した場合の失敗状態を用意する。
+- スケルトン画面を使う場合も、実データと誤認させず支援技術へ不要に読み上げさせない。
+- 404では存在しないバックログ識別子を安全に表示し、HTMLとして解釈しない。
+- 予期しない列挙値は無言で既知の状態へ変換せず、不明であることを安全に表す。
 
 ## 14. 禁止事項
 
-- 外部CDN、外部font、tracking pixel、外部画像へ依存しない。
-- mutation endpointへ送信するformを作らない。
+- 外部配信網、外部フォント、追跡用画像、外部画像へ依存しない。
+- 更新操作のエンドポイントへ送信するフォームを作らない。
 - 未信頼入力へ`template.HTML`を適用しない。
-- comment、description、event payloadをMarkdown変換しない。
-- inline script、inline style、inline event handlerを追加しない。
-- keyboard操作できないclick領域を作らない。
-- ARIAだけでnative button、link、tableを再実装しない。
-- ID、status、availabilityをiconや色だけで示さない。
-- `tabindex`の正値でfocus順を手動管理しない。
+- コメント、説明、イベントペイロードをMarkdown変換しない。
+- インラインスクリプト、インラインスタイル、インラインイベント処理を追加しない。
+- キーボード操作できないクリック領域を作らない。
+- アクセシビリティ属性だけで標準のボタン、リンク、表を再実装しない。
+- 識別子、状態、利用可能性をアイコンや色だけで示さない。
+- `tabindex`の正値でフォーカス順を手動管理しない。
 - 画面表示目的で内部JSON APIの外部互換性を仮定しない。
 
 ## 15. 推奨例
@@ -223,18 +223,18 @@
 
 ## 16. レビューと検証
 
-- HTML parserまたはvalidatorで、重複ID、誤った入れ子、欠落属性を確認する。
-- templateの正常系、空値、長文、未知値をhandler testまたはgolden testで確認する。
-- title、comment、actorへ`<script>alert(1)</script>`を入れ、文字列として表示されることを確認する。
+- HTMLパーサーまたは検証器で、重複識別子、誤った入れ子、欠落属性を確認する。
+- テンプレートの正常系、空値、長文、未知値を処理部のテストまたは正解ファイルで確認する。
+- 題名、コメント、実行者へ`<script>alert(1)</script>`を入れ、文字列として表示されることを確認する。
 - 属性注入文字列、引用符、`&`、`<`、`>`、Unicodeを含む入力を確認する。
-- raw event payloadへ`</script>`やHTML fragmentを含めても実行されないことを確認する。
-- response headerのContent-Type、CSP、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`を確認する。
-- POST、PUT、PATCH、DELETEのmutation routeが存在しないことをroute testで確認する。
-- linkとbuttonの役割、見出し階層、landmark、label関連付けを確認する。
-- キーボードだけでskip link、filter、view切り替え、reload、詳細移動を操作する。
-- focus順、focus indicator、200% zoom、狭い画面幅、長いtitleとcommentを確認する。
-- screen readerまたはaccessibility treeで表、status、error、非同期通知の名前と関係を確認する。
+- 生のイベントペイロードへ`</script>`やHTML断片を含めても実行されないことを確認する。
+- 応答ヘッダーの`Content-Type`、コンテンツセキュリティポリシー、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`を確認する。
+- `POST`、`PUT`、`PATCH`、`DELETE`の更新操作経路が存在しないことを経路テストで確認する。
+- リンクとボタンの役割、見出し階層、ランドマーク、ラベル関連付けを確認する。
+- キーボードだけでスキップリンク、絞り込み、画面切り替え、再読み込み、詳細移動を操作する。
+- フォーカス順、フォーカスインジケーター、拡大200%、狭い画面幅、長い題名とコメントを確認する。
+- スクリーンリーダーまたはアクセシビリティツリーで表、状態、エラー、非同期通知の名前と関係を確認する。
 - JavaScript無効時とAPI失敗時に、意味のある文書と回復方法が残ることを確認する。
-- browserのNetworkで外部originへのrequestが発生しないことを確認する。
-- Kanban、Timeline、Listが同じDB内容を表し、filterがURLへ反映されることを確認する。
-- 変更後は`make fmt-check`、`make vet`、`make test`を実行し、Web testも併せて通す。
+- ブラウザーのネットワーク機能で外部オリジンへの要求が発生しないことを確認する。
+- カンバン、タイムライン、一覧が同じデータベース内容を表し、絞り込みがURLへ反映されることを確認する。
+- 変更後は`make fmt-check`、`make vet`、`make test`を実行し、ウェブ画面のテストも併せて通す。

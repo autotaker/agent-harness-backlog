@@ -1,6 +1,6 @@
 # セキュリティ・運用・配布
 
-## 1. DB配置
+## 1. データベース配置
 
 既定:
 
@@ -18,50 +18,50 @@
 
 ```
 
-- DBはruntime stateであり、Gitへcommitしない。
-- Unixでは新規DBをmode `0600`、directoryを `0700` で作成する。
-- 既存ファイルのpermissionを勝手に変更しない。
+- データベースは実行時状態であり、Gitへコミットしない。
+- Unix系オペレーティングシステムでは新規データベースをモード `0600`、ディレクトリを `0700` で作成する。
+- 既存ファイルの権限を勝手に変更しない。
 
-## 2. SQL queryの防御
+## 2. SQL問い合わせの防御
 
-- queryはread-only接続を使う。
+- 問い合わせは読み取り専用接続を使う。
 - `query_only` を有効化する。
-- statementを一つに限定する。
-- extension loadingを無効化する。
-- timeoutを設定し、必要に応じて `--max-rows` を指定できる。
-- mutationは必ずdomain commandを経由する。
+- SQL文を一つに限定する。
+- 拡張機能の読み込みを無効化する。
+- タイムアウトを設定し、必要に応じて `--max-rows` を指定できる。
+- 更新操作は必ずドメインコマンドを経由する。
 
-単純な先頭文字列判定だけを安全境界にせず、DB側read-only設定を最終防御とする。
+単純な先頭文字列判定だけを安全境界にせず、データベース側の読み取り専用設定を最終防御とする。
 
-## 3. Web server
+## 3. ウェブサーバー
 
 - 既定は `127.0.0.1`。
-- v1はremote bindを拒否する。
+- `v1` は外部アドレスへの待受を拒否する。
 - 認証は持たない。
-- reverse proxy配下で公開する運用はサポート外。
-- Browser表示ではすべてのユーザー入力をescapeする。
-- API responseは `application/json; charset=utf-8`。
-- CSP、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` を設定する。
+- リバースプロキシ配下で公開する運用はサポート外。
+- ブラウザー表示ではすべてのユーザー入力をエスケープする。
+- API応答は `application/json; charset=utf-8`。
+- コンテンツセキュリティポリシー、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` を設定する。
 
-## 4. backup
+## 4. バックアップ
 
-手動backup:
+手動バックアップ:
 
 ```bash
 backlog backup --output .backlog/backlog-backups/backlog-20260823.db
 ```
 
-- SQLite online backup APIまたは `VACUUM INTO` を使う。
-- active WAL DBのmain fileだけを `cp` しない。
-- migration前に自動backupを作る。
-- retention管理はv1では利用者側に任せる。
+- SQLiteオンラインバックアップAPIまたは `VACUUM INTO` を使う。
+- 稼働中のWALデータベースの主ファイルだけを `cp` しない。
+- マイグレーション前に自動バックアップを作る。
+- 保持期間の管理は `v1` では利用者側に任せる。
 
-## 5. logging
+## 5. ログ出力
 
 - 通常CLIは操作結果だけを出力する。
-- `--verbose` でDB path、migration version、実行時間をstderrへ出す。
-- description、comment、SQL全文をdebug logへ既定で残さない。
-- Web access logはloopback requestのmethod/path/status/durationだけを記録する。
+- `--verbose` でデータベースのパス、マイグレーションの版、実行時間を標準エラー出力へ出す。
+- 説明、コメント、SQL全文をデバッグログへ既定で残さない。
+- ウェブアクセスログはループバック要求のメソッド、パス、状態、所要時間だけを記録する。
 
 ## 6. バイナリ配布
 
@@ -81,7 +81,7 @@ Git tag
   -> Homebrew Tap update
 ```
 
-### Homebrew
+### Homebrew向け導入
 
 - CLIなのでCaskではなくFormulaを使う。
 - 利用例:
@@ -92,20 +92,20 @@ brew install <owner>/tap/backlog
 
 ### npm / PyPI
 
-- v1では配布しない。
-- 将来 `npx` 導線が必要になった場合だけ、Release binaryを取得する薄いnpm launcherを追加する。
-- npm packageを実装本体にはしない。
+- `v1` では配布しない。
+- 将来 `npx` 導線が必要になった場合だけ、リリースバイナリを取得する薄いnpmランチャーを追加する。
+- npmパッケージを実装本体にはしない。
 
 ## 7. 署名
 
 - 初期版は未署名で配布する。
-- ReleaseにSHA-256 checksumを必須とする。
-- macOS Developer ID署名とnotarizationは利用者数やGatekeeper問い合わせが増えた段階で追加する。
-- Windows code signingも同様に後段とする。
+- リリースにSHA-256のチェックサムを必須とする。
+- macOSのDeveloper ID署名と公証は利用者数やGatekeeperへの問い合わせが増えた段階で追加する。
+- Windowsのコード署名も同様に後段とする。
 
-## 8. build
+## 8. ビルド
 
-推奨build option:
+推奨ビルドオプション:
 
 ```bash
 CGO_ENABLED=0 go build \
@@ -114,13 +114,13 @@ CGO_ENABLED=0 go build \
   ./cmd/backlog
 ```
 
-- migrationとWeb assetを `embed` する。
-- version、commit、build timeを `backlog version --json` で返す。
-- reproducible buildを目標とする。
+- マイグレーションとウェブアセットを `embed` する。
+- 版、コミット、ビルド時刻を `backlog version --json` で返す。
+- 再現可能なビルドを目標とする。
 
 ## 9. ライセンス
 
 - プロジェクト本体はMITまたはApache-2.0を推奨する。
 - GPL採用は不要。
-- Release archiveへ `LICENSE` と `THIRD_PARTY_NOTICES` を含める。
-- dependency更新時にlicense inventoryをCIで確認する。
+- リリースアーカイブへ `LICENSE` と `THIRD_PARTY_NOTICES` を含める。
+- 依存関係更新時にライセンス一覧を継続的インテグレーションで確認する。

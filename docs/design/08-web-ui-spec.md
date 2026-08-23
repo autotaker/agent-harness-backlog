@@ -1,8 +1,8 @@
-# Web UI仕様
+# ウェブ画面仕様
 
 ## 1. 目的
 
-CLIで管理しているBacklogを、人間がKanban、Timeline、Listの3視点で確認する。v1は可視化専用であり、更新操作はCLIへ限定する。
+CLIで管理しているバックログを、人間がカンバン、タイムライン、一覧の3視点で確認する。`v1` は可視化専用であり、更新操作はCLIへ限定する。
 
 ## 2. 起動
 
@@ -13,55 +13,55 @@ backlog serve --addr 127.0.0.1:4783 --open
 
 既定URL: `http://127.0.0.1:4783`
 
-## 3. 共通UI
+## 3. 共通画面
 
-- Epic selector
-- assignee filter
-- status filter
-- text search（ID、title、description）
-- view switcher: Kanban / Timeline / List
+- エピック選択欄
+- 担当者の絞り込み
+- 状態の絞り込み
+- テキスト検索（`ID`、`title`、`description`）
+- 表示切り替え: カンバン / タイムライン / 一覧
 - 最終更新時刻
-- 手動reload
-- URL query parameterへfilter/viewを保存
+- 手動再読み込み
+- URLクエリーパラメーターへ絞り込みと表示形式を保存
 
-## 4. Kanban
+## 4. カンバン
 
 列:
 
-1. Open
-2. In Progress
-3. Done
-4. Cancelled
+1. 未着手（`open`）
+2. 進行中（`in_progress`）
+3. 完了（`done`）
+4. 取消済み（`cancelled`）
 
-Open内ではカードに次のbadgeを表示する。
+未着手の列ではカードに次のバッジを表示する。
 
 - `actionable`
-- `blocked (N dependencies)`
+- `blocked`（依存関係 `N` 件）
 
 カード項目:
 
 - `BL-<id>`
-- title
-- assignee
-- dependency充足状況
-- updated_at
+- `title`
+- `assignee`
+- 依存関係の充足状況
+- `updated_at`
 
-並び順は各列内で `id ASC` とする。priorityや手動sortは持たない。
+並び順は各列内で `id ASC` とする。優先順位や手動並べ替えは持たない。
 
-## 5. Timeline
+## 5. タイムライン
 
-- eventを `(occurred_at, id)` の昇順または降順で表示できる。
-- 日付でgroup化する。
-- Backlog ID、title、actor、event type、payload要約を表示する。
-- filter:
-  - Epic
-  - Backlog
-  - actor
-  - event type
-  - date range
-- comment本文は改行を保持してplain text表示する。
+- イベントを `occurred_at`、`id` の昇順または降順で表示できる。
+- 日付ごとにまとめる。
+- バックログの識別子、題名、実行者、イベント種別、ペイロードの要約を表示する。
+- 絞り込み項目:
+  - エピック
+  - バックログ
+  - 実行者
+  - イベント種別
+  - 日付範囲
+- コメント本文は改行を保持してプレーンテキストで表示する。
 
-### event表示例
+### イベント表示例
 
 ```text
 10:42 worker-1 started BL-42
@@ -69,21 +69,21 @@ Open内ではカードに次のbadgeを表示する。
 11:03 reviewer assigned BL-42 to worker-2
 ```
 
-## 6. List
+## 6. 一覧
 
 列:
 
 | 列 | 内容 |
 |---|---|
-| ID | `BL-42` |
-| Epic | Epic IDとtitle |
-| Title | Backlog title |
-| Status | 永続状態 |
-| Availability | actionable / blocked / 空欄 |
-| Assignee | nullable |
-| Dependencies | 未充足数 / 全数 |
-| Version | aggregate revision |
-| Updated | UTCまたはブラウザlocal time |
+| 識別子 | `BL-42` |
+| エピック | エピックの識別子と題名 |
+| 題名 | バックログの題名 |
+| 状態 | 永続状態 |
+| 着手可否 | `actionable` / `blocked` / 空欄 |
+| 担当者 | `NULL`許容 |
+| 依存関係 | 未充足数 / 全数 |
+| 版 | 集約リビジョン |
+| 更新日時 | 協定世界時またはブラウザーのローカル時刻 |
 
 既定順は `Epic ID ASC, status rank, Backlog ID ASC`。
 
@@ -91,12 +91,12 @@ Open内ではカードに次のbadgeを表示する。
 
 `/backlogs/<id>` で次を表示する。
 
-- Backlog全属性
-- dependencyとreverse dependency
-- lifecycle履歴
-- comments
-- raw event payload表示切り替え
-- 再利用可能なCLI command例
+- バックログの全属性
+- 依存関係と逆依存関係
+- ライフサイクル履歴
+- コメント
+- 生のイベントペイロードの表示切り替え
+- 再利用可能なCLIコマンド例
 
 ## 8. 読み取り専用内部API
 
@@ -109,23 +109,23 @@ GET /api/v1/events
 GET /healthz
 ```
 
-- mutation endpointは作らない。
-- APIはWeb実装用の内部契約であり、v1では外部互換性を保証しない。
-- paginationは `limit/cursor` を使う。
+- 更新操作エンドポイントは作らない。
+- APIはウェブ画面実装用の内部契約であり、`v1` では外部互換性を保証しない。
+- ページ分割は `limit` と `cursor` を使う。
 
 ## 9. 実装
 
-- `html/template` でshellを返す。
-- CSSとvanilla JSを `embed` する。
-- CDNや外部fontを使わない。
+- `html/template` でシェルを返す。
+- CSSと標準のJavaScriptを `embed` する。
+- 外部配信サービスや外部フォントを使わない。
 - データは内部JSON APIから取得する。
-- pollingする場合は5秒以上の間隔とし、Page Visibility APIで非表示時に停止する。
+- 定期取得する場合は5秒以上の間隔とし、ページ表示状態APIで非表示時に停止する。
 
 ## 10. セキュリティ
 
-- 既定bindはloopback。
-- 非loopback addressはv1で拒否する。
+- 既定の待受はループバック。
+- ループバック以外のアドレスは `v1` で拒否する。
 - 認証機能は持たない。
-- title、description、comment、actorを必ずHTML escapeする。
-- Markdown/HTMLレンダリングはしない。
-- Content-Security-Policyでinline scriptを禁止する。
+- `title`、`description`、`comment`、`actor` を必ずHTMLエスケープする。
+- Markdown/HTMLのレンダリングはしない。
+- `Content-Security-Policy` でインラインスクリプトを禁止する。

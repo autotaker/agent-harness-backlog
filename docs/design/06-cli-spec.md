@@ -6,19 +6,19 @@
 backlog [global options] <command> [arguments]
 ```
 
-### global options
+### 全体オプション
 
-| option | 意味 |
+| オプション | 意味 |
 |---|---|
-| `--db <path>` | DBファイルを明示 |
-| `--actor <name>` | mutation実行者 |
+| `--db <path>` | データベースファイルを明示 |
+| `--actor <name>` | 更新操作の実行者 |
 | `--format <format>` | `table/json/jsonl/csv` |
 | `--json` | `--format json` の別名 |
 | `--no-color` | 色を無効化 |
 | `--quiet` | 成功メッセージを抑制 |
-| `--verbose` | DB path、schema version、処理時間をstderrへ表示 |
+| `--verbose` | データベースのパス、スキーマのバージョン、処理時間を `stderr` へ表示 |
 
-DB解決順序:
+データベースの解決順序:
 
 1. `--db`
 2. `BACKLOG_DB`
@@ -37,10 +37,10 @@ backlog version
 
 - `init` は `<root>/.backlog/backlog.db` を作成する。
 - `.backlog/` がなければ作成する。
-- `doctor` はintegrity、foreign key、migration checksum、event sequenceを検証する。
-- `backup` はSQLite backup APIまたは `VACUUM INTO` で整合したsnapshotを作る。
+- `doctor` は整合性、外部キー、マイグレーションのチェックサム、イベントの順序番号を検証する。
+- `backup` はSQLiteバックアップAPIまたは `VACUUM INTO` で整合したスナップショットを作る。
 
-## 3. Epic
+## 3. エピック
 
 ```bash
 backlog epic create --title <title> [--short-description <text>]
@@ -57,7 +57,7 @@ backlog epic create \
   --short-description "ユーザー依頼を実装単位へ分解する"
 ```
 
-## 4. Backlog作成・取得
+## 4. バックログ作成・取得
 
 ```bash
 backlog create \
@@ -70,21 +70,21 @@ backlog show <backlog-id>
 backlog list [filters]
 ```
 
-### list filters
+### 一覧の絞り込み条件
 
-| option | 意味 |
+| オプション | 意味 |
 |---|---|
-| `--epic <id>` | Epicで絞る |
+| `--epic <id>` | エピックで絞る |
 | `--status <status>` | 複数指定可 |
-| `--assignee <name>` | assigneeで絞る |
+| `--assignee <name>` | 担当者で絞る |
 | `--unassigned` | 未割当だけ |
-| `--actionable` | actionableだけ |
-| `--blocked` | blockedだけ |
+| `--actionable` | `actionable` だけ |
+| `--blocked` | `blocked` だけ |
 | `--active` | `open/in_progress` の別名 |
 
 既定の並び順は `epic_id ASC, status rank, id ASC` とする。
 
-## 5. metadata更新
+## 5. メタデータ更新
 
 ```bash
 backlog update <id> \
@@ -94,17 +94,17 @@ backlog update <id> \
   [--if-version <n>]
 ```
 
-- title/descriptionは一つの `metadata_changed` イベントへまとめる。
-- Epic変更はdependencyがない `open` Backlogだけに許可する。
+- `title`/`description` は一つの `metadata_changed` イベントへまとめる。
+- エピック変更は依存関係がない `open` バックログだけに許可する。
 
-## 6. assignee
+## 6. 担当者
 
 ```bash
 backlog assign <id> <assignee> [--if-version <n>]
 backlog unassign <id> [--if-version <n>]
 ```
 
-## 7. lifecycle
+## 7. ライフサイクル
 
 ```bash
 backlog start <id> [--if-version <n>]
@@ -114,11 +114,11 @@ backlog cancel <id> [--reason <text>] [--if-version <n>]
 backlog reopen <id> [--reason <text>] [--if-version <n>]
 ```
 
-- `start` はdependency未充足時に失敗する。
-- `start` はassigneeがNULLならactorを設定する。
-- `start` は他actorへ割り当て済みなら競合エラーとする。
+- `start` は依存関係が未充足のときに失敗する。
+- `start` は担当者が `NULL` なら実行者を設定する。
+- `start` は他の実行者へ割り当て済みなら競合エラーとする。
 
-## 8. dependency
+## 8. 依存関係
 
 ```bash
 backlog dependency add <id> --on <dependency-id> [--if-version <n>]
@@ -127,7 +127,7 @@ backlog dependency list <id>
 backlog dependency graph --epic <epic-id> [--format mermaid|json]
 ```
 
-`graph --format mermaid` は可視化・デバッグ用であり、Web UIの必須実装には含めない。
+`graph --format mermaid` は可視化・デバッグ用であり、ウェブ画面の必須実装には含めない。
 
 ## 9. コメントとイベント
 
@@ -143,27 +143,27 @@ backlog events [<id>] \
   [--until <timestamp>]
 ```
 
-## 10. SQLクエリ
+## 10. SQLクエリー
 
 ```bash
 backlog query '<select-or-with-statement>' [--format <format>]
 backlog query --file <path|-> [--format <format>]
 ```
 
-詳細は [SQLクエリ仕様](07-query-spec.md) を参照する。
+詳細は [SQLクエリー仕様](07-query-spec.md) を参照する。
 
-## 11. Web UI
+## 11. ウェブ画面
 
 ```bash
 backlog serve [--addr 127.0.0.1:4783] [--open]
 ```
 
-## 12. stdout / stderr
+## 12. `stdout` / `stderr`
 
-- 成功データはstdout。
-- warning、診断、エラーはstderr。
-- `--format json` の成功結果はstdoutへJSON documentを一つだけ出す。mutation結果の `events` は常に配列とする。
-- JSON modeのエラーはstderrへJSON error objectを一つ出す。
+- 成功データは `stdout`。
+- 警告、診断、エラーは `stderr`。
+- `--format json` の成功結果は `stdout` へJSON文書を一つだけ出す。更新操作の結果の `events` は常に配列とする。
+- JSONモードのエラーは `stderr` へJSONエラーオブジェクトを一つ出す。
 
 成功例:
 
@@ -208,15 +208,15 @@ backlog serve [--addr 127.0.0.1:4783] [--open]
 }
 ```
 
-## 13. exit code
+## 13. 終了コード
 
-| code | 意味 |
+| 終了値 | 意味 |
 |---:|---|
 | 0 | 成功 |
 | 2 | 引数・入力検証エラー |
 | 3 | 対象が存在しない |
-| 4 | version・assignee競合 |
-| 5 | 状態遷移・dependency前提条件違反 |
-| 6 | DB・SQL実行エラー |
-| 7 | schema migration不整合 |
-| 8 | integrity check失敗 |
+| 4 | `version`・`assignee` 競合 |
+| 5 | 状態遷移・依存関係の前提条件違反 |
+| 6 | データベース・SQL実行エラー |
+| 7 | スキーマのマイグレーション不整合 |
+| 8 | 整合性検査失敗 |

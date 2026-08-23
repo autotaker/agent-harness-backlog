@@ -1,109 +1,109 @@
 # 実装計画
 
-## Phase 0: リポジトリ骨格
+## 段階 0: リポジトリ骨格
 
-- Go module作成
-- package構成作成
-- CI、lint、test、release skeleton
-- version情報埋め込み
-- DB path解決
+- Goモジュール作成
+- パッケージ構成作成
+- 継続的インテグレーション、静的検査、テスト、リリースの骨格
+- 版情報埋め込み
+- データベースのパス解決
 
-完了条件: `backlog version` と `backlog init` の空実装が各OSでbuild可能。
+完了条件: `backlog version` と `backlog init` の空実装が各オペレーティングシステムでビルド可能。
 
-## Phase 1: DB・Epic・Backlog基本CRUD
+## 段階 1: データベース・エピック・バックログの基本操作
 
-- migration runner
-- 初期DDLとview
-- SQLite connection設定
-- Epic create/show/list/update
-- Backlog create/show/list/update
-- table/JSON出力
+- マイグレーション実行部
+- 初期データ定義言語とビュー
+- SQLite接続設定
+- エピックの `create`/`show`/`list`/`update`
+- バックログの `create`/`show`/`list`/`update`
+- `table`/`JSON` 出力
 
-完了条件: EpicとBacklogを作成し、再起動後も取得できる。
+完了条件: エピックとバックログを作成し、再起動後も取得できる。
 
-## Phase 2: lifecycle・event log
+## 段階 2: ライフサイクル・イベントログ
 
-- Status型と遷移表
-- actor/assignee規則
-- event payload v1型
-- mutation transaction
-- version/sequence
-- start/release/complete/cancel/reopen
-- assign/unassign/comment/events
+- `Status` 型と遷移表
+- 実行者・担当者規則
+- イベントペイロード `v1` 型
+- 更新操作のトランザクション
+- 版・連番
+- `start`/`release`/`complete`/`cancel`/`reopen`
+- `assign`/`unassign`/`comment`/`events`
 
-完了条件: projectionとeventの原子性、楽観ロックがテストで保証される。
+完了条件: 現在状態表とイベントの原子性、楽観ロックがテストで保証される。
 
-## Phase 3: dependency
+## 段階 3: 依存関係
 
-- dependency add/remove/list
-- same-Epic制約
-- recursive CTE循環検出
-- actionable/blocked導出
+- 依存関係の `add`/`remove`/`list`
+- 同一エピック制約
+- 再帰共通表式による循環検出
+- `actionable`/`blocked` の導出
 - `list --actionable/--blocked`
 
-完了条件: 直接・間接循環を拒否し、依存完了でactionableが変化する。
+完了条件: 直接・間接循環を拒否し、依存完了で着手可能状態が変化する。
 
-## Phase 4: SQL query
+## 段階 4: SQLクエリー
 
-- read-only connection
-- statement制限
-- timeout/row limit
-- dynamic column reader
-- table/JSON/JSONL/CSV formatter
-- public view contract test
+- 読み取り専用接続
+- SQL文の制限
+- タイムアウト・行数上限
+- 動的な列読み取り部
+- `table`/`JSON`/`JSONL`/`CSV` の整形部
+- 公開ビュー契約テスト
 
-完了条件: SELECT/WITHだけが実行でき、mutation SQLを拒否する。
+完了条件: `SELECT`/`WITH` だけが実行でき、更新操作のSQLを拒否する。
 
-## Phase 5: Web UI
+## 段階 5: ウェブ画面
 
-- loopback server
-- embedded asset
-- read-only internal API
-- Kanban
-- Timeline
-- List
-- detail page
-- filter/query parameter
-- HTML escape/CSP
+- ループバックサーバー
+- 埋め込みアセット
+- 読み取り専用内部API
+- カンバン
+- タイムライン
+- 一覧
+- 詳細ページ
+- 絞り込み・クエリーパラメーター
+- HTMLエスケープ・コンテンツセキュリティポリシー
 
-完了条件: 一つのバイナリで3viewを表示できる。
+完了条件: 一つのバイナリで3つの表示を表示できる。
 
-## Phase 6: 運用機能
+## 段階 6: 運用機能
 
-- migrate
-- backup
-- doctor
-- verbose diagnostics
-- DB permission
+- マイグレーション
+- バックアップ
+- `doctor`
+- 詳細診断
+- データベース権限
 
-完了条件: schema upgrade、backup、integrity診断が動く。
+完了条件: スキーマ更新、バックアップ、整合性診断が動く。
 
-## Phase 7: 配布
+## 段階 7: 配布
 
 - GoReleaser設定
-- target matrix
-- Release archive
-- SHA-256 checksums
-- Homebrew Tap/Formula
-- install/smoke test
+- 対象環境一覧
+- リリースアーカイブ
+- SHA-256チェックサム
+- HomebrewのTap/Formula
+- 導入・起動確認テスト
 
-完了条件: cleanなmacOS/Linux環境で1コマンド導入できる。
+完了条件: クリーンなmacOS/Linux環境で1コマンド導入できる。
 
 ## 実装優先順位
 
 ```text
-整合性 > CLI JSON契約 > dependency > query > Web見た目 > 配布導線
+整合性 > CLI JSON契約 > 依存関係 > クエリー > ウェブ画面の見た目 > 配布導線
 ```
 
-## v1後の候補
+## `v1`後の候補
 
-- idempotency key
-- state_versionとevent_sequenceの分離
-- Web UIのmutation
-- signed/notarized release
-- thin npm launcher
-- export/import
-- actor registry
-- dependency graph visualization強化
+- 冪等性キー
+- `state_version` と `event_sequence` の分離
+- ウェブ画面の更新操作
+- 署名・公証済みリリース
+- 薄いnpmランチャー
+- エクスポート・インポート
+- 実行者登録簿
+- 依存関係グラフ表示の強化
 
-priority、label、deadline、leaseは利用実績が示すまで追加しない。
+優先順位、ラベル、期限、貸出期間は利用実績が示すまで追加しない。

@@ -1,13 +1,12 @@
 # ADR-008: 自由コメントを独立イベントにする
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
-自由文を状態変更payloadへ混ぜず、`commented` eventとして保存する。
+自由文を状態変更ペイロードへ混ぜず、`commented` イベントとして保存する。
 
-## Consequences
+## 影響
 
-- commentだけを容易に抽出できる。
-- status eventの構造を安定させられる。
-
+- コメントだけを容易に抽出できる。
+- 状態イベントの構造を安定させられる。

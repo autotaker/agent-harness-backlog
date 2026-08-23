@@ -1,14 +1,13 @@
 # ADR-007: SQLを採用しODataを採用しない
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
 `backlog query` はSQLiteの読み取り専用SQLを受け付ける。
 
-## Consequences
+## 影響
 
-- JSON payloadとjoinを直接扱える。
-- OData parser/translatorが不要。
-- read-only接続、timeout、row limitが必要。
-
+- JSONペイロードと結合を直接扱える。
+- OData解析器・変換器が不要。
+- 読み取り専用接続、タイムアウト、行数上限が必要。

@@ -2,7 +2,7 @@
 
 ## 1. 集約
 
-Backlogを整合性境界とする。Backlog本体、dependency、Backlog eventへの変更は一つのトランザクションで扱う。
+バックログを整合性境界とする。バックログ本体、依存関係、バックログイベントへの変更は一つのトランザクションで扱う。
 
 ```mermaid
 classDiagram
@@ -51,13 +51,13 @@ classDiagram
     Backlog "many" --> "many" Backlog : depends_on
 ```
 
-## 2. ID
+## 2. 識別子
 
-- DB上のcanonical IDは正の整数とする。
-- UIとtable表示では `EP-<id>`、`BL-<id>` と表示してよい。
-- JSONとSQLでは整数IDを返す。
+- データベース上の正規の識別子は正の整数とする。
+- 画面と表形式表示では `EP-<id>`、`BL-<id>` と表示してよい。
+- JSONとSQLでは整数の識別子を返す。
 - CLI引数では `42` と `BL-42` の両方を受け付ける。
-- IDはDB内でのみ一意とし、DB間のmergeはv1の対象外とする。
+- 識別子はデータベース内でのみ一意とし、データベース間の統合は第1版の対象外とする。
 
 ## 3. 状態遷移
 
@@ -77,19 +77,19 @@ stateDiagram-v2
 
 | 操作 | 前状態 | 後状態 | 条件 |
 |---|---|---|---|
-| `start` | `open` | `in_progress` | actionableであること |
+| `start` | `open` | `in_progress` | 着手可能であること |
 | `release` | `in_progress` | `open` | なし |
 | `complete` | `in_progress` | `done` | なし |
 | `cancel` | `open/in_progress` | `cancelled` | なし |
 | `reopen` | `done/cancelled` | `open` | なし |
 
-- `start` でassigneeがNULLならactorを設定する。
-- assigneeが設定済みでactorと異なる場合、`start` は競合として拒否する。
-- `release` では既定でassigneeを保持する。`--unassign` 指定時だけ解除する。
-- `complete/cancel` ではassigneeを保持し、作業者情報を残す。
-- `reopen` では `closed_at` をNULLへ戻す。
-- terminal状態でもtitle/descriptionの訂正とcomment追加は許可する。
-- terminal状態ではassigneeとdependencyの変更を拒否する。
+- `start` で担当者が `NULL` なら実行者を設定する。
+- 担当者が設定済みで実行者と異なる場合、`start` は競合として拒否する。
+- `release` では既定で担当者を保持する。`--unassign` 指定時だけ解除する。
+- `complete/cancel` では担当者を保持し、作業者情報を残す。
+- `reopen` では `closed_at` を `NULL` へ戻す。
+- 終端状態でも題名・説明の訂正とコメント追加は許可する。
+- 終端状態では担当者と依存関係の変更を拒否する。
 
 ## 4. 導出状態
 
@@ -103,55 +103,55 @@ status = open
   => blocked
 ```
 
-`in_progress / done / cancelled` に対してavailabilityはNULLとする。
+`in_progress / done / cancelled` に対して `availability` は `NULL` とする。
 
-## 5. dependency
+## 5. 依存関係
 
-`A depends_on B` は、Aを開始するためにBの完了が必要という意味である。
+`A depends_on B` は、`A` を開始するために `B` の完了が必要という意味である。
 
 ### 不変条件
 
 1. `A != B`
-2. AとBは同一Epicに属する。
-3. dependencyグラフはDAGである。
-4. Aが `open` のときだけ辺を追加・削除できる。
-5. Bが `cancelled` のとき、新しい辺を追加できない。
-6. Bが `done` なら辺は充足済みとして保持できる。
+2. `A` と `B` は同一エピックに属する。
+3. 依存関係グラフは非巡回有向グラフである。
+4. `A` が `open` のときだけ辺を追加・削除できる。
+5. `B` が `cancelled` のとき、新しい辺を追加できない。
+6. `B` が `done` なら辺は充足済みとして保持できる。
 7. `blocks` は保存せず、逆引きで導出する。
 
 ### 循環検出
 
-`A depends_on B` の追加前に、既存グラフで `B` から `A` へ到達可能なら拒否する。SQLiteのrecursive CTEで検査する。
+`A depends_on B` の追加前に、既存グラフで `B` から `A` へ到達可能なら拒否する。SQLiteの再帰共通表式で検査する。
 
-## 6. Epic
+## 6. エピック
 
-- Backlogは必ず一つのEpicへ属する。
-- Epic自体のstatusは持たない。
+- バックログは必ず一つのエピックへ属する。
+- エピック自体の状態は持たない。
 - 表示用の導出状態は次とする。
 
 | 導出状態 | 条件 |
 |---|---|
-| `empty` | Backlogが0件 |
-| `completed` | すべてのBacklogが `done/cancelled` |
+| `empty` | バックログが0件 |
+| `completed` | すべてのバックログが `done/cancelled` |
 | `active` | 上記以外 |
 
-- BacklogのEpic変更は `open` かつ、incoming/outgoing dependencyが0件のときだけ許可する。
+- バックログのエピック変更は `open` かつ、入力側・出力側の依存関係が0件のときだけ許可する。
 
-## 7. actorとassignee
+## 7. 実行者と担当者
 
-- actorとassigneeは認証主体ではなく、監査・調整用の論理識別子である。
-- actorの解決順序は次とする。
+- 実行者と担当者は認証主体ではなく、監査・調整用の論理識別子である。
+- 実行者の解決順序は次とする。
   1. `--actor`
   2. `BACKLOG_ACTOR`
   3. `user:<OS username>`
 - 空白だけの値を拒否する。
-- v1ではactor registryを持たない。
+- 第1版では実行者登録簿を持たない。
 
-## 8. version
+## 8. バージョン
 
-- `version` はBacklog集約で発生したイベント数と一致する。
+- `version` はバックログ集約で発生したイベント数と一致する。
 - 作成時は `version = 1`、`created.sequence = 1` とする。
-- コメントを含め、生成された各eventごとに1増加する。
+- コメントを含め、生成された各イベントごとに1増加する。
 - 一つのCLI操作が複数イベントを生成する場合、その件数だけ増加する。
-- mutationは任意で `--if-version` を受け付ける。
+- 更新操作は任意で `--if-version` を受け付ける。
 - コメント同士の高頻度競合が問題になった場合だけ、将来 `state_version` と `event_sequence` を分離する。

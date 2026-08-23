@@ -2,21 +2,21 @@
 
 ## 1. 機能要件
 
-### FR-001: Epic管理
+### `FR-001`: エピック管理
 
-- Epicは次の属性を持つ。
+- エピックは次の属性を持つ。
   - `id`
   - `title`
   - `short_description`（任意）
   - `created_at`
   - `updated_at`
-- Epicの作成、取得、一覧表示を提供する。
-- Epicの状態は保存しない。
-- Epicの完了状況は子Backlogから導出する。
+- エピックの作成、取得、一覧表示を提供する。
+- エピックの状態は保存しない。
+- エピックの完了状況は子バックログから導出する。
 
-### FR-002: Backlog管理
+### `FR-002`: バックログ管理
 
-- Backlogは次の属性を持つ。
+- バックログは次の属性を持つ。
   - `id`
   - `epic_id`
   - `title`
@@ -28,10 +28,10 @@
   - `created_at`
   - `updated_at`
   - `closed_at`（任意）
-- Backlogは必ず一つのEpicに属する。
-- hard deleteは提供しない。
+- バックログは必ず一つのエピックに属する。
+- 完全削除は提供しない。
 
-### FR-003: ライフサイクル
+### `FR-003`: ライフサイクル
 
 永続状態は次の4種類のみとする。
 
@@ -46,101 +46,101 @@
 - 不正な状態遷移は拒否する。
 - `done` と `cancelled` のときだけ `closed_at` を持つ。
 
-### FR-004: 依存関係
+### `FR-004`: 依存関係
 
 - `A depends_on B` を表現できる。
 - 自己依存と循環依存を拒否する。
-- v1では同一Epic内の依存関係だけを許可する。
-- 依存関係を変更できるのは対象Backlogが `open` のときだけとする。
-- dependency先が `done` のときだけ、その依存は充足済みとみなす。
-- dependency先が `cancelled` の場合は未充足とみなす。
+- 第1版では同一エピック内の依存関係だけを許可する。
+- 依存関係を変更できるのは対象バックログが `open` のときだけとする。
+- 依存先が `done` のときだけ、その依存は充足済みとみなす。
+- 依存先が `cancelled` の場合は未充足とみなす。
 
-### FR-005: 導出状態
+### `FR-005`: 導出状態
 
-- `open` かつ未完了dependencyがないBacklogを `actionable` とする。
-- `open` かつ未完了dependencyがあるBacklogを `blocked` とする。
-- `actionable / blocked` はDBへ保存しない。
+- `open` かつ未完了の依存関係がないバックログを `actionable` とする。
+- `open` かつ未完了の依存関係があるバックログを `blocked` とする。
+- `actionable / blocked` はデータベースへ保存しない。
 
-### FR-006: assignee
+### `FR-006`: 担当者
 
-- assigneeは任意の非空文字列とする。
+- 担当者は任意の非空文字列とする。
 - `assign / unassign` を提供する。
-- terminal状態ではassignee変更を拒否する。title/description修正とcomment追加は許可する。
-- `start` 時にassigneeが空ならactorを自動設定する。
-- assigneeがactorと異なる場合の `start` は拒否する。
+- 終端状態では担当者変更を拒否する。題名・説明の修正とコメント追加は許可する。
+- `start` 時に担当者が空なら実行者を自動設定する。
+- 担当者が実行者と異なる場合の `start` は拒否する。
 
-### FR-007: コメント
+### `FR-007`: コメント
 
-- Backlogに自由文コメントを追加できる。
+- バックログに自由文コメントを追加できる。
 - コメントは独立した `commented` イベントとして保存する。
-- コメント本文はUTF-8 plain textとして扱う。
+- コメント本文はUTF-8のプレーンテキストとして扱う。
 - 任意の `kind` として `note / progress / decision / warning` を許可する。
 
-### FR-008: イベントログ
+### `FR-008`: イベントログ
 
-- Backlog作成後のすべての変更をイベントとして記録する。
+- バックログ作成後のすべての変更をイベントとして記録する。
 - イベントは更新・削除しない。
 - イベントには `backlog_id / sequence / event_type / payload_version / actor / occurred_at / payload` を持たせる。
 - 現在状態と、その操作が生成する1件以上のイベントを同一トランザクションで保存する。
 
-### FR-009: クエリ
+### `FR-009`: クエリー
 
-- イベントログおよびBacklog情報をSQLで問い合わせられる。
+- イベントログおよびバックログ情報をSQLで問い合わせられる。
 - SQLは読み取り専用とする。
 - ODataは実装しない。
-- table / JSON / JSONL / CSV形式を提供する。
+- `table` / `JSON` / `JSONL` / `CSV` 形式を提供する。
 
-### FR-010: Web UI
+### `FR-010`: ウェブ画面
 
-- `backlog serve` でローカルHTTPサーバを起動する。
-- Kanban、Timeline、Listを切り替えられる。
-- v1のUIは読み取り専用とする。
-- UIアセットはバイナリに埋め込む。
+- `backlog serve` でローカルHTTPサーバーを起動する。
+- カンバン、時系列、一覧を切り替えられる。
+- 第1版のウェブ画面は読み取り専用とする。
+- ウェブ画面のアセットはバイナリに埋め込む。
 
 ## 2. 非機能要件
 
-### NFR-001: 配布性
+### `NFR-001`: 配布性
 
 - Goの単一バイナリとして配布する。
-- SQLite実装はCGO不要とする。
-- macOS arm64/amd64、Linux arm64/amd64、Windows amd64を対象とする。
+- SQLite実装はネイティブコード連携不要とする。
+- macOS `arm64`/`amd64`、Linux `arm64`/`amd64`、Windows `amd64` を対象とする。
 
-### NFR-002: ローカル性
+### `NFR-002`: ローカル性
 
 - 通常動作で外部ネットワークへ接続しない。
-- DBはプロジェクトローカルへ保存する。
+- データベースはプロジェクトローカルへ保存する。
 - ネットワークファイルシステム上の同時書き込みはサポートしない。
 
-### NFR-003: 整合性
+### `NFR-003`: 整合性
 
-- foreign keyを常に有効にする。
-- mutationは `BEGIN IMMEDIATE` 相当のトランザクションで実行する。
+- 外部キーを常に有効にする。
+- 更新操作は `BEGIN IMMEDIATE` 相当のトランザクションで実行する。
 - 楽観ロック用の `version` を提供する。
-- dependency循環を登録前に検出する。
+- 依存関係の循環を登録前に検出する。
 
-### NFR-004: 機械可読性
+### `NFR-004`: 機械可読性
 
-- stdoutには結果だけを出力する。
-- 診断情報はstderrへ出力する。
+- `stdout` には結果だけを出力する。
+- 診断情報は `stderr` へ出力する。
 - JSON出力とエラーコードを安定した契約として扱う。
 
-### NFR-005: セキュリティ
+### `NFR-005`: セキュリティ
 
-- SQLクエリは読み取り専用接続で実行する。
-- SQLite extension loadingを無効化する。
-- Webサーバは既定でloopbackだけにbindする。
-- UIでユーザー入力をHTMLとして解釈しない。
+- SQLクエリーは読み取り専用接続で実行する。
+- SQLite拡張機能の読み込みを無効化する。
+- ウェブサーバーは既定でループバックだけで待ち受ける。
+- ウェブ画面でユーザー入力をHTMLとして解釈しない。
 
 ## 3. データ制約
 
 | 項目 | 制約 |
 |---|---|
-| title | 1〜200文字 |
-| short_description | 0〜500文字 |
-| description | 最大65,536文字 |
-| actor / assignee / created_by | 1〜128文字 |
-| comment body | 1〜65,536文字 |
-| status | 4種類の固定値 |
-| timestamp | UTC、固定ミリ秒のRFC 3339文字列 |
+| `title` | 1〜200文字 |
+| `short_description` | 0〜500文字 |
+| `description` | 最大65,536文字 |
+| `actor` / `assignee` / `created_by` | 1〜128文字 |
+| コメント本文 | 1〜65,536文字 |
+| `status` | 4種類の固定値 |
+| `timestamp` | 協定世界時、固定ミリ秒の RFC 3339 文字列 |
 
 例: `2026-08-23T00:42:31.123Z`

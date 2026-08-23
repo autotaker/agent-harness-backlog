@@ -2,11 +2,11 @@
 
 ## 1. 方針
 
-- `event_type` ごとにpayload schemaを固定する。
-- payloadは自由JSONにしない。
-- 共通属性はDB列へ置き、payloadへ重複させない。
-- event payloadはGoの型で検証し、未知フィールドを拒否する。
-- payload schema変更時は `payload_version` を増やす。
+- `event_type` ごとにペイロードのスキーマを固定する。
+- ペイロードは自由JSONにしない。
+- 共通属性はデータベースの列へ置き、ペイロードへ重複させない。
+- イベントペイロードはGoの型で検証し、未知フィールドを拒否する。
+- ペイロードのスキーマ変更時は `payload_version` を増やす。
 - 保存済みイベントは更新・削除しない。
 
 ## 2. 共通エンベロープ
@@ -24,20 +24,20 @@
 }
 ```
 
-## 3. event type一覧
+## 3. イベントの種類一覧
 
-| event_type | 発生条件 |
+| `event_type` | 発生条件 |
 |---|---|
-| `created` | Backlog作成 |
-| `status_changed` | lifecycle状態変更 |
-| `assigned` | assignee設定・変更・解除 |
-| `epic_changed` | Epic変更 |
-| `metadata_changed` | title/description変更 |
-| `dependency_added` | dependency追加 |
-| `dependency_removed` | dependency削除 |
+| `created` | バックログ作成 |
+| `status_changed` | ライフサイクル状態変更 |
+| `assigned` | 担当者の設定・変更・解除 |
+| `epic_changed` | エピック変更 |
+| `metadata_changed` | 題名・説明の変更 |
+| `dependency_added` | 依存関係の追加 |
+| `dependency_removed` | 依存関係の削除 |
 | `commented` | 自由コメント追加 |
 
-## 4. payload v1
+## 4. ペイロード `v1`
 
 ### 4.1 `created`
 
@@ -54,7 +54,7 @@
 制約:
 
 - `status` は必ず `open`。
-- `created_by` はeventの `actor` と一致し、payloadには含めない。
+- `created_by` はイベントの `actor` と一致し、ペイロードには含めない。
 - 作成イベントは `sequence = 1`。
 
 ### 4.2 `status_changed`
@@ -72,7 +72,7 @@
 - `from/to` は4状態のいずれか。
 - 許可された状態遷移だけを保存する。
 - `reason` は任意、最大2,000文字。
-- `reason` はcancel、release、reopenなどの補足で使える。
+- `reason` は `cancel`、`release`、`reopen` などの補足で使える。
 
 ### 4.3 `assigned`
 
@@ -94,7 +94,7 @@
 
 制約:
 
-- `from/to` の少なくとも一方は非NULL。
+- `from/to` の少なくとも一方は非 `NULL`。
 - `from == to` は拒否する。
 
 ### 4.4 `epic_changed`
@@ -109,8 +109,8 @@
 制約:
 
 - `from != to`。
-- 対象Backlogは `open`。
-- incoming/outgoing dependencyが存在しない。
+- 対象バックログは `open`。
+- 入力側・出力側の依存関係が存在しない。
 
 ### 4.5 `metadata_changed`
 
@@ -132,9 +132,9 @@
 制約:
 
 - `changes` は1項目以上。
-- v1で許可するキーは `title / description` のみ。
+- 第1版で許可するキーは `title / description` のみ。
 - `from == to` の変更は保存しない。
-- 一回のupdateで両方を変更した場合は一つのイベントへまとめる。
+- 一回の更新で両方を変更した場合は一つのイベントへまとめる。
 
 ### 4.6 `dependency_added`
 
@@ -152,11 +152,11 @@
 }
 ```
 
-dependencyイベントの制約:
+依存関係イベントの制約:
 
-- 対象Backlogはevent envelopeの `backlog_id`。
-- payloadは相手側IDだけを持つ。
-- actorと時刻は共通列を使う。
+- 対象バックログはイベントエンベロープの `backlog_id`。
+- ペイロードは相手側の識別子だけを持つ。
+- 実行者と時刻は共通列を使う。
 
 ### 4.8 `commented`
 
@@ -169,7 +169,7 @@ dependencyイベントの制約:
 
 制約:
 
-- `body` は1〜65,536文字のplain text。
+- `body` は1〜65,536文字のプレーンテキスト。
 - `kind` は任意。
 - `kind` は `note / progress / decision / warning` のいずれか。
 - HTMLやMarkdownとして解釈しない。
@@ -197,19 +197,19 @@ type CommentedV1 struct {
 }
 ```
 
-decoderは `DisallowUnknownFields` 相当で未知キーを拒否する。
+デコーダーは `DisallowUnknownFields` 相当で未知キーを拒否する。
 
-## 6. versionとsequence
+## 6. バージョンと順序番号
 
 ```text
 backlogs.version == MAX(backlog_events.sequence)
 ```
 
-この不変条件を全mutationで維持する。コメントも一つのaggregate revisionとして扱う。
+この不変条件をすべての更新操作で維持する。コメントも一つの集約の改訂番号として扱う。
 
 ## 7. イベントの互換性
 
-- 既存payload v1の意味は変更しない。
-- フィールド追加が必要でも、既存decoderが未知フィールドを拒否するためpayload v2を作る。
-- readerはevent typeとpayload versionの組でdecoderを選ぶ。
-- 未知versionはraw payloadを表示できるが、型付き解釈は行わない。
+- 既存ペイロード `v1` の意味は変更しない。
+- フィールド追加が必要でも、既存デコーダーが未知フィールドを拒否するためペイロード `v2` を作る。
+- 読み取り側はイベントの種類とペイロードのバージョンの組でデコーダーを選ぶ。
+- 未知のバージョンは生のペイロードを表示できるが、型付き解釈は行わない。

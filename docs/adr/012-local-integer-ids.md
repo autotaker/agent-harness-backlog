@@ -1,18 +1,17 @@
-# ADR-012: Backlog IDはDBローカル整数とする
+# ADR-012: バックログの識別子はデータベースローカル整数とする
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Context
+## 背景
 
-v1は一つのプロジェクトローカルDBで動き、DB mergeや分散同期を行わない。
+`v1` は一つのプロジェクト専用ローカルデータベースで動き、データベースの統合や分散同期を行わない。
 
-## Decision
+## 判断
 
-canonical IDをSQLite INTEGER PRIMARY KEYとし、表示時だけ `BL-` / `EP-` prefixを付ける。
+正規識別子をSQLiteの `INTEGER PRIMARY KEY` とし、表示時だけ `BL-` / `EP-` 接頭辞を付ける。
 
-## Consequences
+## 影響
 
 - CLIとSQLが単純になる。
-- DB間export/importでID collisionが起きうる。
-- 将来syncが必要ならexternal UUID列を追加する。
-
+- データベース間のエクスポート・インポートで識別子の衝突が起きうる。
+- 将来同期が必要なら外部UUID列を追加する。

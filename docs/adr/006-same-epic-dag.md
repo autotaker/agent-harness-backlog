@@ -1,13 +1,12 @@
-# ADR-006: dependencyはDAGとして同一Epic内に限定する
+# ADR-006: 依存関係を非巡回有向グラフとして同一エピック内に限定する
 
-**Status:** Accepted
+**状態:** 承認済み
 
-## Decision
+## 判断
 
-`A depends_on B` の一種類だけを保存し、same-Epic、自己参照禁止、循環禁止とする。
+`A depends_on B` の一種類だけを保存し、同一エピック、自己参照禁止、循環禁止とする。
 
-## Consequences
+## 影響
 
 - `blocks` は逆引きで得られる。
-- cross-Epic orchestrationは扱えない。
-
+- エピックをまたぐ調整は扱えない。
