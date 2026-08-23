@@ -14,7 +14,7 @@
 
 サブエージェントとPermission Profileの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`は`default_permissions`と`[permissions.<name>]`でプロジェクトのローカル実行境界を定義し、`[agents.<name>]`でrole registryを定義する。各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
 
-プロジェクト固有の再利用可能な操作手順は[.agents/skills/](.agents/skills/)に置く。現在のドッグフーディング手順は[agent-backlog-dogfooding](.agents/skills/agent-backlog-dogfooding/SKILL.md)で管理する。`.agents/`はCodexのagent設定領域であり、アプリケーションDBの保存先ではない。
+プロジェクト固有の再利用可能な操作手順は[.agents/skills/](.agents/skills/)に置く。現在の共同作業とBacklog運用手順は[agent-backlog-workflow](.agents/skills/agent-backlog-workflow/SKILL.md)で管理する。`.agents/`はCodexのagent設定領域であり、アプリケーションDBの保存先ではない。
 
 ## Current implementation status
 
@@ -25,39 +25,51 @@ Phase 1〜5のAgent Backlog MVPを実装済みとする。現在の対象はSQLi
 ## Agent topology
 
 ```text
-root
-├── tech lead  [gpt-5.6-sol / high / 1]
-├── dev × 3    [gpt-5.6-luna / max / 最大3]
-└── qa         [gpt-5.6-luna / max / 1]
+root  [coordination / priority / final decision]
+├── tech lead  [peer / architecture artifacts / gpt-5.6-sol / high / 1]
+├── dev × 3    [peer / implementation artifacts / gpt-5.6-luna / max / 最大3]
+└── qa         [peer / quality artifacts / gpt-5.6-luna / max / 1]
 ```
 
-- rootが唯一のオーケストレーターであり、ユーザーとのコミュニケーション、タスク管理、agent dispatch、統合、競合解決、ADR管理、最終判断を担当する。
-- tech lead、dev、qaはroot直轄とする。子agentは別の子agentを起動しない。
+- rootが唯一のコーディネーターであり、ユーザーとのコミュニケーション、Backlogの優先順位、agent dispatch、統合、競合解決、ADRの最終承認、最終判断を担当する。
+- tech lead、dev、qaは対等なartifact ownerとしてroot直轄で動く。role間に指揮命令関係を置かず、子agentは別の子agentを起動しない。
 - rootの同時実行上限はtech lead 1、dev 3、qa 1とする。これはrootがdispatch時に守る運用規約であり、subagent TOMLには記述しない。
-- tech leadはarchitecture、data structure、algorithm、high-level implementation planを担当する。
-- devはrootが割り当てたwrite scope内で実装とテストを担当する。
-- qaはrootが起動を判断し、原則として統合後の共有workspaceをread-onlyで検査する。
+- tech leadはarchitecture、data structure、algorithm、contract、設計書、ADR draft、high-level implementation planを担当し、割り当てられた設計artifactを自ら変更する。
+- devは割り当てられた実装、developer test、実装に付随する利用者向け文書を自ら変更する。
+- qaは割り当てられたacceptance test、fixture、品質文書、再現artifactを自ら変更し、production codeの不具合は修正せずBacklogへ起票する。
+- 各roleは責任範囲内で判断して作業し、rootはrole固有の成果物を代筆・転記しない。判断が必要な場合は同じagentへ返して改訂させる。
 - 子agentはユーザーへ直接回答せず、必ずrootへhandoffする。
 
 ## Shared workspace and write scope
 
 - workspaceは原則共有する。worktree分離はrootが例外的に必要と判断した場合だけ使う。
-- rootはdev起動時に、allowed paths、forbidden paths、他agentの担当pathsをプロンプトへ明示する。
-- rootは、devまたはqaへ割り当てた担当範囲の実装・テストを自ら奪わない。担当agentの成果を待ち、rootは統合、競合解決、共有契約の調整、全体検証に専念する。
-- devは指定されたallowed paths以外を変更してはならない。
+- rootはすべての子agent起動時に、Backlog context、actor、deliverables、allowed paths、forbidden paths、他agentの担当pathsをプロンプトへ明示する。
+- rootは、子agentへ割り当てた担当範囲を自ら奪わない。担当agentの成果を待ち、rootは優先順位、統合、競合解決、共有契約の最終調整、全体検証に専念する。
+- 子agentは指定されたallowed paths以外を変更してはならない。
+- artifact write scopeとは独立したcontrol-plane例外として、子agentはBacklog workflowで許可された起票・コメント・lifecycleのために限り、`./bin/backlog`経由で探索済みの標準`.backlog/backlog.db`とSQLite管理のWAL/SHMを更新できる。この例外は直接のSQLite操作、別DB、backup、migration、source artifactの変更を許可しない。
 - 範囲外の変更、リネーム、削除、format、generate、module tidyが必要になった場合は停止してrootへ報告する。
-- devは他agentの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
-- 同じファイルを複数devへ同時に割り当ててはならない。
+- 子agentは他agentの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
+- 同じファイルを複数agentへ同時に割り当ててはならない。
 - write scopeが重なるタスクはrootが直列化する。
-- tech lead、dev、qaのrole別並列上限を超える起動をしてはならない。QAはrootが必要と判断したときだけ起動する。
+- tech lead、dev、qaのrole別並列上限を超える起動をしてはならない。
 - `go.mod`、`Makefile`、`.codex/config.toml`、`.codex/agents/`、`docs/adr/`、migration、共有API、共有domain型は原則rootが所有する。
-- `.codex/config.toml`のPermission Profileはrootが変更・検証し、dev・qaへ割り当てた担当範囲をrootが奪わない。
-- devはコミットを作成しない。
-- rootはdev開始前と統合前に`git status`と変更ファイル一覧を確認する。
+- rootは保護対象を明示的に割り当てた場合だけその一時的な所有権を子agentへ移す。ADRはtech leadがdraftを変更できるが、採否と最終承認はrootが行う。
+- `.codex/config.toml`のPermission Profileはrootが変更・検証する。
+- 子agentはコミットを作成しない。
+- rootはagent開始前と統合前に`git status`と変更ファイル一覧を確認する。
 
-dev起動時の最低限のwrite scope指定:
+子agent起動時の最低限のcontextとwrite scope指定:
 
 ```text
+Backlog context:
+- epic: <EP-n>
+- current: <BL-n>
+- actor: <stable agent identity>
+- priority authority: root
+
+Deliverables:
+- <role-owned artifacts and acceptance conditions>
+
 Write scope:
 - allowed: <paths assigned by root>
 - forbidden: <files assigned to other agents>
@@ -65,10 +77,25 @@ Write scope:
 - forbidden: .codex/agents/
 - forbidden: docs/adr/
 
+Control-plane exception:
+- ./bin/backlog may update the discovered project .backlog database only for authorized workflow actions.
+
 Do not modify files outside allowed paths.
 If an implementation requires an out-of-scope change, stop and report it.
 Do not commit.
 ```
+
+## Backlog coordination
+
+- rootとすべての子agentは[agent-backlog-workflow](.agents/skills/agent-backlog-workflow/SKILL.md)に従い、リポジトリ直下から`./bin/backlog`を使う。
+- rootはユーザー依頼をEpicまたはBacklogとして記録し、優先順位と実行順を決め、dispatch時に対象IDとactorをagentへ渡す。
+- priorityはv1の永続fieldではない。rootはdispatch順とassignee選択で優先順位を表現し、dependencyを優先順位の代用にしない。
+- root-only priorityはagent governanceとして強制する。現行CLIはactorのrole認証を行わないため技術的な認可境界ではなく、CLI enforcementは別Backlogで設計・優先順位付けする。
+- tech lead、dev、qaは、作業中に独立した設計課題、実装課題、不具合、テスト不足、技術的負債を発見した場合、rootの事前承認なしでEpicまたはBacklogを起票できる。
+- 子agentが自律起票したBacklogは`open`かつ未割り当てのままにし、rootが選択するまで`start`しない。重複を避け、actor、根拠、影響、推奨する次の行動を記録する。
+- rootが選択・dispatchしたBacklogは、担当agentが開始、コメント、完了などのlifecycleを進められる。rootは統合結果に問題があればreopenできる。
+- 子agentは起票・更新したすべてのEpic/Backlog IDをhandoffに含める。Backlog mutationをSQLiteへの直接書き込みで迂回しない。
+- `.backlog/`のCLI mutationはartifact write scope外でも上記control-plane例外に含まれるが、`files_changed`ではなく`backlog_activity`として報告する。
 
 ## Handoff contract
 
@@ -80,11 +107,14 @@ Do not commit.
 - `files_changed`
 - `out_of_scope_changes`
 - `tests_run`
+- `backlog_activity`: current ID、作成・更新したID、lifecycle、actor
 - `risks`
 - `questions`
 - `recommended_next_action`
 
-rootはhandoffを確認してから次のagentを起動または成果を統合する。
+artifact変更を割り当てられたagentは、要求された成果物を変更・検証するまで`ready`または`passed`を返さない。advisory-onlyまたはreview-onlyの場合はrootがプロンプトへ明記する。
+
+rootはhandoffを確認してから次のagentを起動または成果を統合する。改訂が必要ならrootが代筆せず、同じagentへ判断とfeedbackを返す。
 
 設計書と実装に差異がある場合は、実装で独自判断して黙って仕様を変えず、必要ならADRまたは設計書を先に更新する。
 

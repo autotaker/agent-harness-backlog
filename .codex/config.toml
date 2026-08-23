@@ -2,25 +2,25 @@
 # The invoking root session is intentionally not assigned a model here; it uses
 # the model selected by the user or the caller's active profile.
 
-default_permissions = "agent-backlog-dev"
+default_permissions = "agent-backlog-peer"
 approval_policy = "on-request"
 
 [features]
 network_proxy = true
 
-[permissions.agent-backlog-dev]
-description = "Agent Backlog development and acceptance testing."
+[permissions.agent-backlog-peer]
+description = "Shared-workspace artifact ownership for peer Agent Backlog roles."
 extends = ":workspace"
 
-[permissions.agent-backlog-dev.filesystem]
+[permissions.agent-backlog-peer.filesystem]
 "~/go/pkg/mod" = "write"
 "~/Library/Caches/go-build" = "write"
 
-[permissions.agent-backlog-dev.network]
+[permissions.agent-backlog-peer.network]
 enabled = true
 allow_local_binding = true
 
-[permissions.agent-backlog-dev.network.domains]
+[permissions.agent-backlog-peer.network.domains]
 "proxy.golang.org" = "allow"
 "sum.golang.org" = "allow"
 "storage.googleapis.com" = "allow"
@@ -28,13 +28,13 @@ allow_local_binding = true
 "127.0.0.1" = "allow"
 
 [agents.tech-lead]
-description = "Architecture and high-level implementation planning using Sol/high."
+description = "Peer architecture and design-artifact ownership using Sol/high."
 config_file = "agents/tech-lead.toml"
 
 [agents.dev]
-description = "Bounded implementation and test execution using Luna/max."
+description = "Peer implementation and developer-test ownership using Luna/max."
 config_file = "agents/dev.toml"
 
 [agents.qa]
-description = "Read-only source, test, and acceptance review using Luna/max."
+description = "Peer acceptance-test and quality-artifact ownership using Luna/max."
 config_file = "agents/qa.toml"

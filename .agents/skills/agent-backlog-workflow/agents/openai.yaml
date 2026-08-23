@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Backlog Workflow"
+  short_description: "Coordinate peer agents through the local backlog"
+  default_prompt: "Use $agent-backlog-workflow to track work, let peer agents file discoveries, and keep root in control of priority."
