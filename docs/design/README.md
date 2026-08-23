@@ -27,7 +27,7 @@
 11. [セキュリティ・運用・配布](10-security-operations-distribution.md)
 12. [テスト・受け入れ条件](11-testing-and-acceptance.md)
 13. [実装計画](12-implementation-plan.md)
-14. [設計判断記録（ADR）](13-adr.md)
+14. [設計判断記録（ADR）](../adr/README.md)
 
 ## 設計の要点
 
