@@ -1,0 +1,15 @@
+# Project-scoped Codex subagent registry.
+# The invoking root session is intentionally not assigned a model here; it uses
+# the model selected by the user or the caller's active profile.
+
+[agents.tech-lead]
+description = "Architecture and high-level implementation planning using Sol/high."
+config_file = "agents/tech-lead.toml"
+
+[agents.dev]
+description = "Bounded implementation and test execution using Luna/max."
+config_file = "agents/dev.toml"
+
+[agents.qa]
+description = "Read-only source, test, and acceptance review using Luna/max."
+config_file = "agents/qa.toml"

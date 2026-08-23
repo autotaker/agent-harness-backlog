@@ -12,6 +12,70 @@
 4. 実装範囲が実装計画のどのPhaseに属するかを確認する。
 5. 既存の変更を保持し、依頼対象外のファイルを変更しない。
 
+サブエージェントの機械可読な設定は、Codexのproject-scoped設定である[.codex/config.toml](.codex/config.toml)と[.codex/agents/](.codex/agents/)を正本とする。`.codex/config.toml`の`[agents.<name>]`がrole registry、各role TOMLはmodel・reasoning effort・developer instructionsだけを定義する。rootは現在のCodex実行セッションであり、サブエージェントregistryへ登録せず、モデルはユーザー指定に従う。
+
+## Agent topology
+
+```text
+root
+├── tech lead  [gpt-5.6-sol / high / 1]
+├── dev × 3    [gpt-5.6-luna / max / 最大3]
+└── qa         [gpt-5.6-luna / max / 1]
+```
+
+- rootが唯一のオーケストレーターであり、ユーザーとのコミュニケーション、タスク管理、agent dispatch、統合、競合解決、ADR管理、最終判断を担当する。
+- tech lead、dev、qaはroot直轄とする。子agentは別の子agentを起動しない。
+- rootの同時実行上限はtech lead 1、dev 3、qa 1とする。これはrootがdispatch時に守る運用規約であり、subagent TOMLには記述しない。
+- tech leadはarchitecture、data structure、algorithm、high-level implementation planを担当する。
+- devはrootが割り当てたwrite scope内で実装とテストを担当する。
+- qaはrootが起動を判断し、原則として統合後の共有workspaceをread-onlyで検査する。
+- 子agentはユーザーへ直接回答せず、必ずrootへhandoffする。
+
+## Shared workspace and write scope
+
+- workspaceは原則共有する。worktree分離はrootが例外的に必要と判断した場合だけ使う。
+- rootはdev起動時に、allowed paths、forbidden paths、他agentの担当pathsをプロンプトへ明示する。
+- devは指定されたallowed paths以外を変更してはならない。
+- 範囲外の変更、リネーム、削除、format、generate、module tidyが必要になった場合は停止してrootへ報告する。
+- devは他agentの変更を戻したり、範囲外の競合を独自判断で解決したりしてはならない。
+- 同じファイルを複数devへ同時に割り当ててはならない。
+- write scopeが重なるタスクはrootが直列化する。
+- tech lead、dev、qaのrole別並列上限を超える起動をしてはならない。QAはrootが必要と判断したときだけ起動する。
+- `go.mod`、`Makefile`、`.codex/config.toml`、`.codex/agents/`、`docs/adr/`、migration、共有API、共有domain型は原則rootが所有する。
+- devはコミットを作成しない。
+- rootはdev開始前と統合前に`git status`と変更ファイル一覧を確認する。
+
+dev起動時の最低限のwrite scope指定:
+
+```text
+Write scope:
+- allowed: <paths assigned by root>
+- forbidden: <files assigned to other agents>
+- forbidden: .codex/config.toml
+- forbidden: .codex/agents/
+- forbidden: docs/adr/
+
+Do not modify files outside allowed paths.
+If an implementation requires an out-of-scope change, stop and report it.
+Do not commit.
+```
+
+## Handoff contract
+
+すべてのagentは、rootへの報告に次の項目を含める。
+
+- `status`: `ready` / `blocked` / `needs_decision` / `passed` / `failed`
+- `summary`
+- `write_scope`
+- `files_changed`
+- `out_of_scope_changes`
+- `tests_run`
+- `risks`
+- `questions`
+- `recommended_next_action`
+
+rootはhandoffを確認してから次のagentを起動または成果を統合する。
+
 設計書と実装に差異がある場合は、実装で独自判断して黙って仕様を変えず、必要ならADRまたは設計書を先に更新する。
 
 ## Architecture rules
