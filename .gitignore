@@ -1,0 +1,15 @@
+# Build artifacts
+/bin/
+
+# Test and coverage artifacts
+coverage.out
+coverage.html
+
+# Local Agent Backlog runtime state
+.agent/backlog.db
+.agent/backlog.db-shm
+.agent/backlog.db-wal
+.agent/backlog-backups/
+
+# Local tooling and editor files
+.DS_Store
