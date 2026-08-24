@@ -229,6 +229,51 @@ func TestServerPassesFiltersToReadModel(t *testing.T) {
 	}
 }
 
+func TestIndexFilterFormPreservesViewAndDisclosesTimelineFilters(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		wantView string
+		wantOpen bool
+	}{
+		{name: "kanban collapses timeline filters", path: "/?view=kanban", wantView: "kanban"},
+		{name: "timeline opens timeline filters", path: "/?view=timeline", wantView: "timeline", wantOpen: true},
+		{name: "active timeline filter opens disclosure", path: "/?view=list&actor=worker", wantView: "list", wantOpen: true},
+		{name: "non-default event order opens disclosure", path: "/?view=kanban&order=asc", wantView: "kanban", wantOpen: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			handler := testHandler(t, testProvider())
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d; body=%s", test.path, recorder.Code, recorder.Body.String())
+			}
+			body := recorder.Body.String()
+			if hiddenView := `<input type="hidden" name="view" value="` + test.wantView + `">`; !strings.Contains(body, hiddenView) {
+				t.Errorf("response does not preserve active view with %q", hiddenView)
+			}
+			if strings.Contains(body, `id="view-filter"`) {
+				t.Error("response still contains the duplicated visible view filter")
+			}
+
+			detailsStart := strings.Index(body, `<details class="timeline-filters"`)
+			if detailsStart < 0 {
+				t.Fatal("response does not contain timeline filter disclosure")
+			}
+			detailsEnd := strings.Index(body[detailsStart:], ">")
+			if detailsEnd < 0 {
+				t.Fatal("timeline filter disclosure has no opening tag terminator")
+			}
+			detailsTag := body[detailsStart : detailsStart+detailsEnd+1]
+			gotOpen := strings.Contains(detailsTag, " open")
+			if gotOpen != test.wantOpen {
+				t.Errorf("timeline filter disclosure open = %t, want %t; tag=%q", gotOpen, test.wantOpen, detailsTag)
+			}
+		})
+	}
+}
+
 func TestServerAPISchemaAndInvalidQuery(t *testing.T) {
 	handler := testHandler(t, testProvider())
 	recorder := httptest.NewRecorder()

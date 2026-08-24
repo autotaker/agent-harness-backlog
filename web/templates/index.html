@@ -32,8 +32,9 @@
       </header>
 
       <section class="filter-panel" aria-labelledby="filter-heading">
-        <h2 id="filter-heading">Filters and view</h2>
+        <h2 id="filter-heading">Filters</h2>
         <form method="get" action="/" class="filter-form">
+          <input type="hidden" name="view" value="{{.ActiveView}}">
           <div class="filter-grid">
             <div class="field">
               <label for="epic-filter">Epic</label>
@@ -67,18 +68,10 @@
               <label for="search-filter">Search ID, title, or description</label>
               <input id="search-filter" name="q" type="search" value="{{.Filters.Search}}" autocomplete="off">
             </div>
-            <div class="field">
-              <label for="view-filter">View</label>
-              <select id="view-filter" name="view">
-                <option value="kanban" {{if eq .ActiveView "kanban"}}selected{{end}}>Kanban</option>
-                <option value="timeline" {{if eq .ActiveView "timeline"}}selected{{end}}>Timeline</option>
-                <option value="list" {{if eq .ActiveView "list"}}selected{{end}}>List</option>
-              </select>
-            </div>
           </div>
 
-          <fieldset class="timeline-filters">
-            <legend>Timeline filters</legend>
+          <details class="timeline-filters" {{if or (eq .ActiveView "timeline") .Filters.Backlog .Filters.Actor .Filters.EventType .Filters.From .Filters.To (ne .Filters.Order "desc")}}open{{end}}>
+            <summary>Timeline filters</summary>
             <div class="filter-grid">
               <div class="field">
                 <label for="backlog-filter">Backlog ID</label>
@@ -113,7 +106,7 @@
                 </select>
               </div>
             </div>
-          </fieldset>
+          </details>
 
           <div class="form-actions">
             <button type="submit" class="button">Apply filters</button>
@@ -152,7 +145,7 @@
                 <ol class="backlog-cards">
                   {{range .Items}}
                     <li>
-                      <article class="backlog-card" aria-labelledby="card-{{.ID}}-title">
+                      <article class="backlog-card {{.StatusClass}}" aria-labelledby="card-{{.ID}}-title">
                         <p class="backlog-card__meta"><code>{{.DisplayID}}</code> <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></p>
                         <h4 id="card-{{.ID}}-title" class="backlog-card__title"><a href="{{.DetailURL}}">{{.Title}}</a></h4>
                         <p class="backlog-card__epic">{{.EpicLabel}} — {{.EpicTitle}}</p>

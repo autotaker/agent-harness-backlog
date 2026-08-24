@@ -11,11 +11,17 @@
   --color-error: #9e1c1c;
   --color-error-surface: #fff1f1;
   --color-open: #155eef;
+  --color-open-surface: #eaf1ff;
   --color-progress: #8a4b08;
+  --color-progress-surface: #fff3e5;
   --color-done: #146c43;
+  --color-done-surface: #e9f7ef;
   --color-cancelled: #6e3a8a;
+  --color-cancelled-surface: #f1eafa;
   --color-availability: #245b45;
+  --color-availability-surface: #edf7f2;
   --color-blocked: #963d00;
+  --color-blocked-surface: #fff4e8;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -80,7 +86,7 @@ input:disabled {
   cursor: not-allowed;
 }
 
-:where(a, button, select, input):focus-visible {
+:where(a, button, select, input, summary):focus-visible {
   outline: 0.125rem solid var(--color-focus);
   outline-offset: 0.125rem;
   box-shadow: var(--focus-ring);
@@ -110,6 +116,7 @@ pre {
 
 .page-container {
   inline-size: min(100% - 2rem, 78rem);
+  min-inline-size: 0;
   margin-inline: auto;
 }
 
@@ -256,6 +263,7 @@ pre {
 
 .filter-panel,
 .detail-section {
+  min-inline-size: 0;
   margin-block: var(--space-5);
   padding: var(--space-5);
   background: var(--color-surface);
@@ -272,6 +280,7 @@ pre {
 
 .filter-form,
 .filter-grid {
+  min-inline-size: 0;
   display: grid;
   gap: var(--space-4);
 }
@@ -307,13 +316,28 @@ pre {
 
 .timeline-filters {
   margin: 0;
-  padding: var(--space-4);
+  min-inline-size: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
 }
 
-.timeline-filters legend {
-  padding-inline: var(--space-2);
+.timeline-filters summary {
+  min-block-size: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.timeline-filters summary::marker {
+  color: var(--color-focus);
+}
+
+.timeline-filters[open] > summary {
+  border-block-end: 1px solid var(--color-border);
+}
+
+.timeline-filters > .filter-grid {
+  padding: var(--space-3);
 }
 
 .form-actions {
@@ -364,12 +388,15 @@ pre {
   display: grid;
   grid-template-columns: repeat(4, minmax(14rem, 1fr));
   gap: var(--space-4);
+  min-inline-size: 0;
+  align-items: start;
   overflow-x: auto;
   padding-block-end: var(--space-2);
 }
 
 .kanban-column {
   min-inline-size: 14rem;
+  align-self: start;
   padding: var(--space-3);
   background: var(--color-surface-alt);
   border: 1px solid var(--color-border);
@@ -417,10 +444,31 @@ pre {
 .backlog-card,
 .event-card,
 .comment-card {
+  min-inline-size: 0;
   padding: var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+.backlog-card {
+  border-inline-start: 0.25rem solid var(--color-border);
+}
+
+.backlog-card.status-open {
+  border-inline-start-color: var(--color-open);
+}
+
+.backlog-card.status-in-progress {
+  border-inline-start-color: var(--color-progress);
+}
+
+.backlog-card.status-done {
+  border-inline-start-color: var(--color-done);
+}
+
+.backlog-card.status-cancelled {
+  border-inline-start-color: var(--color-cancelled);
 }
 
 .backlog-card__meta,
@@ -435,6 +483,8 @@ pre {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
 }
 
 .backlog-card__title {
@@ -451,8 +501,15 @@ pre {
 }
 
 .availability {
-  display: inline-block;
-  margin-block: var(--space-2);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+  margin-block: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-alt);
+  border-inline-start: 0.2rem solid currentColor;
+  border-radius: var(--radius-sm);
   font-size: 0.9rem;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -460,10 +517,12 @@ pre {
 
 .availability-actionable {
   color: var(--color-availability);
+  background: var(--color-availability-surface);
 }
 
 .availability-blocked {
   color: var(--color-blocked);
+  background: var(--color-blocked-surface);
 }
 
 .availability-none,
@@ -481,24 +540,29 @@ pre {
   line-height: 1.4;
 }
 
-.status-open {
+.status-badge.status-open {
   color: var(--color-open);
+  background: var(--color-open-surface);
 }
 
-.status-in-progress {
+.status-badge.status-in-progress {
   color: var(--color-progress);
+  background: var(--color-progress-surface);
 }
 
-.status-done {
+.status-badge.status-done {
   color: var(--color-done);
+  background: var(--color-done-surface);
 }
 
-.status-cancelled {
+.status-badge.status-cancelled {
   color: var(--color-cancelled);
+  background: var(--color-cancelled-surface);
 }
 
-.status-unknown {
+.status-badge.status-unknown {
   color: var(--color-muted);
+  background: var(--color-surface-alt);
 }
 
 .compact-details,
@@ -695,11 +759,16 @@ tbody tr:focus-within {
 @media (max-width: 42rem) {
   .page-container {
     inline-size: min(100% - 1rem, 78rem);
+    min-inline-size: 0;
   }
 
   .page-heading,
   .section-heading {
     display: block;
+  }
+
+  .page-heading {
+    padding-block: var(--space-5) var(--space-4);
   }
 
   .page-actions {
@@ -727,6 +796,19 @@ tbody tr:focus-within {
   .filter-panel,
   .detail-section {
     padding: var(--space-4);
+  }
+
+  .filter-form,
+  .filter-grid {
+    gap: var(--space-3);
+  }
+
+  .timeline-filters > .filter-grid {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .view-switcher {
+    margin-block: var(--space-4) var(--space-3);
   }
 }
 
