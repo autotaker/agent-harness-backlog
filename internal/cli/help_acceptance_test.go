@@ -333,7 +333,7 @@ func requireOrderedSections(t *testing.T, text string, sections []string) {
 }
 
 func parseRootHelpRoutes(text string) []string {
-	sections := []string{"Help:", "Project:", "Epics:", "Backlogs:", "Lifecycle:", "Dependencies:", "History:", "Read-only access:"}
+	sections := []string{"Help:", "Project:", "Epics:", "Backlogs:", "Lifecycle:", "Dependencies:", "History:", "Operations:", "Read-only access:"}
 	sectionIndex := 0
 	routes := make([]string, 0, len(expectedRootHelpRoutes()))
 	for _, line := range strings.Split(text, "\n") {
@@ -354,7 +354,7 @@ func parseRootHelpRoutes(text string) []string {
 }
 
 func parseRootHelpSummaries(text string) map[string]string {
-	sections := []string{"Help:", "Project:", "Epics:", "Backlogs:", "Lifecycle:", "Dependencies:", "History:", "Read-only access:"}
+	sections := []string{"Help:", "Project:", "Epics:", "Backlogs:", "Lifecycle:", "Dependencies:", "History:", "Operations:", "Read-only access:"}
 	sectionIndex := 0
 	summaries := make(map[string]string)
 	for _, line := range strings.Split(text, "\n") {
@@ -446,6 +446,8 @@ func expectedHelpPaths() []string {
 		"dependency list",
 		"comment",
 		"events",
+		"backup",
+		"doctor",
 		"query",
 		"serve",
 	}

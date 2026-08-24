@@ -30,6 +30,8 @@ func TestCommandRegistryContainsEveryImplementedLeaf(t *testing.T) {
 		"dependency list",
 		"comment",
 		"events",
+		"backup",
+		"doctor",
 		"query",
 		"serve",
 	}
@@ -89,9 +91,9 @@ func TestCommandRegistryGroupsExposeOnlyDirectChildren(t *testing.T) {
 	}
 }
 
-func TestCommandRegistryDoesNotRegisterUnimplementedRoutes(t *testing.T) {
+func TestCommandRegistryDoesNotRegisterDeferredRoutes(t *testing.T) {
 	registry := commands()
-	for _, path := range []string{"migrate", "doctor", "backup", "dependency graph", "serve --open"} {
+	for _, path := range []string{"migrate", "restore", "retention", "repair", "dependency graph", "serve --open"} {
 		if _, ok := registry.resolve(strings.Fields(path)); ok {
 			t.Errorf("unimplemented route %q is registered", path)
 		}

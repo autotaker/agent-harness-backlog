@@ -10,6 +10,22 @@ import (
 	"github.com/autotaker/agent-harness-backlog/internal/store/sqlite"
 )
 
+// Backup creates a consistent online backup of the service database.
+func (s *Service) Backup(ctx context.Context, outputPath string) (sqlite.BackupResult, error) {
+	if s == nil || s.Store == nil {
+		return sqlite.BackupResult{}, errors.New("application store is nil")
+	}
+	return s.Store.Backup(ctx, outputPath)
+}
+
+// Doctor checks the service database using one read-only snapshot.
+func (s *Service) Doctor(ctx context.Context) (sqlite.DoctorReport, error) {
+	if s == nil || s.Store == nil {
+		return sqlite.DoctorReport{}, errors.New("application store is nil")
+	}
+	return s.Store.Doctor(ctx)
+}
+
 // CreateEpic creates an Epic.
 func (s *Service) CreateEpic(ctx context.Context, input CreateEpicInput) (domain.Epic, error) {
 	if s == nil || s.Store == nil {

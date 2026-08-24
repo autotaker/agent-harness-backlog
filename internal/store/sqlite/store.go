@@ -22,6 +22,7 @@ const (
 type Store struct {
 	db       *sql.DB
 	readOnly bool
+	path     string
 }
 
 // OpenWriter opens a read/write SQLite database and configures writer PRAGMAs.
@@ -47,7 +48,7 @@ func OpenWriter(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &Store{db: db}
+	store := &Store{db: db, path: path}
 	if err := store.configureWriter(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -60,12 +61,14 @@ func OpenReadOnly(path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("database path is empty")
 	}
+	normalizedPath := path
 	dsn := path
 	if path != ":memory:" {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			return nil, fmt.Errorf("resolve database path: %w", err)
 		}
+		normalizedPath = absolute
 		encoded := (&url.URL{Scheme: "file", Path: absolute, RawQuery: "mode=ro"}).String()
 		dsn = encoded
 	}
@@ -75,7 +78,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &Store{db: db, readOnly: true}
+	store := &Store{db: db, readOnly: true, path: normalizedPath}
 	if err := store.configureReader(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -110,6 +113,14 @@ func (s *Store) Close() error {
 
 // ReadOnly reports whether the store was opened as a read-only connection.
 func (s *Store) ReadOnly() bool { return s != nil && s.readOnly }
+
+// Path returns the normalized filesystem path used to open the store.
+func (s *Store) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
+}
 
 // Migrate applies embedded migrations to a writer store.
 func (s *Store) Migrate(ctx context.Context) error {

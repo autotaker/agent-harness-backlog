@@ -666,6 +666,32 @@ func buildCommandRegistry() *commandRegistry {
 			runEventsCommand,
 		),
 		leaf(
+			"backup", "Operations", "一貫したSQLiteバックアップを作成する。",
+			nil,
+			[]optionDefinition{
+				requiredOption(stringOption("output", "path", "new backup database path", "required")),
+			},
+			[]string{"--output is required exactly once; its parent must already exist and the destination must not exist."},
+			"Reads the database through SQLite's online backup API and creates one new synchronized database file. It does not checkpoint or migrate the source.",
+			[]string{"table", "json"},
+			[]string{"backlog backup --output .backlog/backlog-backups/snapshot.db"},
+			databaseNone,
+			[]string{"format", "json"},
+			runBackupCommand,
+		),
+		leaf(
+			"doctor", "Operations", "読み取り専用の一貫したスナップショットを診断する。",
+			nil,
+			nil,
+			[]string{"No positional or command-specific options are accepted. The ten checks run in a single read-only snapshot and never repair or migrate the database."},
+			"Reads the database without changing application data, events, migrations, WAL, or backups.",
+			[]string{"table", "json"},
+			[]string{"backlog doctor --format json"},
+			databaseNone,
+			[]string{"format", "json"},
+			runDoctorCommand,
+		),
+		leaf(
 			"query", "Read-only access", "読み取り専用のSQL文を一つ実行する。",
 			[]argumentDefinition{argument("select-or-with-statement", "optional SQL statement", "one SELECT or WITH statement", false, false)},
 			[]optionDefinition{
@@ -819,7 +845,7 @@ func (r *commandRegistry) render(path []string) (string, error) {
 
 func (r *commandRegistry) renderRoot() string {
 	var b strings.Builder
-	sections := []string{"Help", "Project", "Epics", "Backlogs", "Lifecycle", "Dependencies", "History", "Read-only access"}
+	sections := []string{"Help", "Project", "Epics", "Backlogs", "Lifecycle", "Dependencies", "History", "Operations", "Read-only access"}
 	for _, section := range sections {
 		b.WriteString(section)
 		b.WriteString(":\n")
@@ -847,11 +873,11 @@ func (r *commandRegistry) renderRoot() string {
 	b.WriteString("  data commands: table or JSON; query also allows JSONL and CSV\n\n")
 	b.WriteString("Exit codes:\n")
 	b.WriteString("  0 success; 2 input, route, or help/output conflict; 3 not found\n")
-	b.WriteString("  4 version or assignee conflict; 5 state/dependency precondition; 6 database or SQL error\n\n")
+	b.WriteString("  4 version or assignee conflict; 5 state/dependency precondition; 6 database or SQL error; 8 doctor found an integrity issue\n\n")
 	b.WriteString("Constraints:\n")
 	b.WriteString("  Command names use exact lowercase matches; no abbreviations or case folding are accepted.\n")
 	b.WriteString("  --format and --json are mutually exclusive; help accepts plain text only and ignores --quiet/--verbose.\n")
-	b.WriteString("  Unimplemented operations such as migrate, doctor, backup, and dependency graph are not registered.\n")
+	b.WriteString("  Public operations include backup and doctor. Migration, restore, retention, repair, and dependency graph commands are not registered.\n")
 	return b.String()
 }
 

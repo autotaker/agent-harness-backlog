@@ -837,6 +837,191 @@ func runQuery(ctx context.Context, args []string, cfg config, stdout, stderr io.
 	return nil
 }
 
+func runBackupCommand(execution *commandExecution, args []string) error {
+	return runBackup(execution.ctx, args, execution.cfg, execution.stdout, execution.stderr)
+}
+
+func runDoctorCommand(execution *commandExecution, args []string) error {
+	return runDoctor(execution.ctx, args, execution.cfg, execution.stdout, execution.stderr)
+}
+
+func runBackup(ctx context.Context, args []string, cfg config, stdout, stderr io.Writer) error {
+	if err := validateOperationFormat(cfg.format); err != nil {
+		return exit(2, err)
+	}
+	if optionOccurrences(args, "output") != 1 {
+		return exit(2, errors.New("backup requires --output exactly once"))
+	}
+	fs := newFlagSet("backup", cfg)
+	output := fs.String("output")
+	if err := fs.Parse(args); err != nil {
+		return exit(2, err)
+	}
+	if fs.NArg() != 0 {
+		return exit(2, errors.New("backup accepts no positional arguments"))
+	}
+	if strings.TrimSpace(*output) == "" || *output == "-" {
+		return exit(2, errors.New("--output must be a filesystem path"))
+	}
+	sourcePath, err := normalizeCLIPath(resolveDB(cfg.db))
+	if err != nil {
+		return exit(6, fmt.Errorf("resolve database path: %w", err))
+	}
+	info, err := os.Stat(sourcePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return exit(3, fmt.Errorf("database does not exist: %s", sourcePath))
+		}
+		return exit(6, fmt.Errorf("stat database: %w", err))
+	}
+	if !info.Mode().IsRegular() {
+		return exit(6, fmt.Errorf("database is not a regular file: %s", sourcePath))
+	}
+	outputPath, err := normalizeCLIPath(*output)
+	if err != nil {
+		return exit(6, fmt.Errorf("resolve backup output: %w", err))
+	}
+	store, err := sqlite.OpenReadOnly(sourcePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return exit(3, fmt.Errorf("database does not exist: %s", sourcePath))
+		}
+		return exit(6, err)
+	}
+	defer store.Close()
+	if cfg.verbose {
+		_, _ = fmt.Fprintf(stderr, "db: %s\n", sourcePath)
+	}
+	result, err := app.New(store, nil).Backup(ctx, outputPath)
+	if err != nil {
+		return classifyBackup(err)
+	}
+	if err := writeBackupResult(stdout, cfg, result); err != nil {
+		return exit(6, err)
+	}
+	return nil
+}
+
+func runDoctor(ctx context.Context, args []string, cfg config, stdout, stderr io.Writer) error {
+	if err := validateOperationFormat(cfg.format); err != nil {
+		return exit(2, err)
+	}
+	fs := newFlagSet("doctor", cfg)
+	if err := fs.Parse(args); err != nil {
+		return exit(2, err)
+	}
+	if fs.NArg() != 0 {
+		return exit(2, errors.New("doctor accepts no positional arguments"))
+	}
+	databasePath, err := normalizeCLIPath(resolveDB(cfg.db))
+	if err != nil {
+		return exit(6, fmt.Errorf("resolve database path: %w", err))
+	}
+	info, err := os.Stat(databasePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return exit(3, fmt.Errorf("database does not exist: %s", databasePath))
+		}
+		return exit(6, fmt.Errorf("stat database: %w", err))
+	}
+	if !info.Mode().IsRegular() {
+		return exit(6, fmt.Errorf("database is not a regular file: %s", databasePath))
+	}
+	store, err := sqlite.OpenReadOnly(databasePath)
+	if err != nil {
+		if sqlite.IsCorruptError(err) {
+			report := sqlite.NewCorruptDoctorReport(databasePath)
+			if writeErr := writeDoctorResult(stdout, cfg, report); writeErr != nil {
+				return exit(6, writeErr)
+			}
+			return exit(8, errors.New("doctor found a corrupt or non-database file"))
+		}
+		return exit(6, err)
+	}
+	defer store.Close()
+	if cfg.verbose {
+		_, _ = fmt.Fprintf(stderr, "db: %s\n", databasePath)
+	}
+	report, err := app.New(store, nil).Doctor(ctx)
+	if err != nil {
+		return exit(6, err)
+	}
+	if err := writeDoctorResult(stdout, cfg, report); err != nil {
+		return exit(6, err)
+	}
+	if report.Status != sqlite.DoctorPass {
+		return exit(8, errors.New("doctor found an integrity issue"))
+	}
+	return nil
+}
+
+func validateOperationFormat(format output.Format) error {
+	if format != output.FormatTable && format != output.FormatJSON {
+		return fmt.Errorf("operations support only table or json output, got %q", format)
+	}
+	return nil
+}
+
+func optionOccurrences(args []string, name string) int {
+	prefix := "--" + name
+	count := 0
+	for _, arg := range args {
+		if arg == prefix || strings.HasPrefix(arg, prefix+"=") {
+			count++
+		}
+	}
+	return count
+}
+
+func normalizeCLIPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(abs), nil
+}
+
+func classifyBackup(err error) error {
+	switch {
+	case errors.Is(err, sqlite.ErrBackupPathConflict):
+		return exit(2, err)
+	case errors.Is(err, sqlite.ErrBackupOutputExists):
+		return exit(5, err)
+	default:
+		return exit(6, err)
+	}
+}
+
+func writeBackupResult(w io.Writer, cfg config, result sqlite.BackupResult) error {
+	if cfg.format == output.FormatJSON {
+		return output.WriteJSONValue(w, result)
+	}
+	_, err := fmt.Fprintf(w, "DB\tOUTPUT\tBYTES\n%s\t%s\t%d\n", result.DB, result.Output, result.Bytes)
+	return err
+}
+
+func writeDoctorResult(w io.Writer, cfg config, report sqlite.DoctorReport) error {
+	if cfg.format == output.FormatJSON {
+		return output.WriteJSONValue(w, report)
+	}
+	if _, err := fmt.Fprintln(w, "CHECK\tSTATUS\tISSUES\tUNKNOWN"); err != nil {
+		return err
+	}
+	for _, check := range report.Checks {
+		issues, unknown := "-", "-"
+		if check.Issues != nil {
+			issues = strconv.Itoa(*check.Issues)
+		}
+		if check.Unknown != nil {
+			unknown = strconv.Itoa(*check.Unknown)
+		}
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", check.ID, check.Status, issues, unknown); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func runServe(args []string, cfg config, stderr io.Writer) error {
 	fs := newFlagSet("serve", cfg)
 	addr := fs.String("addr")
