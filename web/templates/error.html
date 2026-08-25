@@ -5,9 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{.Title}} - Agent Backlog</title>
     <link rel="stylesheet" href="/static/app.css">
+    <script type="module" src="/static/app.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="page-container site-header__inner">
+        <p class="product-name"><a href="/">Agent Backlog</a></p>
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="/">{{template "icon-dashboard" .}} <span>Dashboard</span></a>
+          <a href="/epics">{{template "icon-epics" .}} <span>Epics</span></a>
+        </nav>
+        <p class="site-context"><span class="context-label">Read-only</span> · Time zone: <span data-time-zone>UTC (JavaScript unavailable)</span></p>
+      </div>
+    </header>
+
     <main id="main-content" class="page-container error-page">
       <p class="eyebrow">Agent Backlog</p>
       <h1>{{.Title}}</h1>

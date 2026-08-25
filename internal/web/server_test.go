@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,19 +19,40 @@ type testReadModel struct {
 	detail            BacklogDetail
 	dependencies      DependencyPage
 	events            []Event
+	epicQueries       []EpicQuery
+	filterEpics       bool
 	backlogQuery      BacklogQuery
+	backlogQueries    []BacklogQuery
 	eventQuery        EventQuery
+	eventQueries      []EventQuery
+	backlogNextCursor string
+	eventNextCursor   string
 	listBacklogsCalls int
 }
 
-func (model *testReadModel) ListEpics(context.Context, EpicQuery) (EpicPage, error) {
-	return EpicPage{Items: append([]Epic(nil), model.epics...)}, nil
+func (model *testReadModel) ListEpics(_ context.Context, query EpicQuery) (EpicPage, error) {
+	model.epicQueries = append(model.epicQueries, query)
+	items := append([]Epic(nil), model.epics...)
+	if !model.filterEpics || query.Search == "" {
+		return EpicPage{Items: items}, nil
+	}
+
+	filtered := make([]Epic, 0, len(items))
+	needle := strings.ToLower(query.Search)
+	for _, epic := range items {
+		canonicalID := "EP-" + strconv.FormatInt(epic.ID, 10)
+		if strings.EqualFold(canonicalID, query.Search) || strings.Contains(strings.ToLower(epic.Title), needle) || strings.Contains(strings.ToLower(epic.Description), needle) {
+			filtered = append(filtered, epic)
+		}
+	}
+	return EpicPage{Items: filtered}, nil
 }
 
 func (model *testReadModel) ListBacklogs(_ context.Context, query BacklogQuery) (BacklogPage, error) {
 	model.backlogQuery = query
+	model.backlogQueries = append(model.backlogQueries, query)
 	model.listBacklogsCalls++
-	return BacklogPage{Items: append([]Backlog(nil), model.backlogs...)}, nil
+	return BacklogPage{Items: append([]Backlog(nil), model.backlogs...), NextCursor: model.backlogNextCursor}, nil
 }
 
 func (model *testReadModel) GetBacklog(context.Context, int64) (BacklogDetail, error) {
@@ -42,7 +65,8 @@ func (model *testReadModel) ListDependencies(context.Context, int64, PageQuery) 
 
 func (model *testReadModel) ListEvents(_ context.Context, query EventQuery) (EventPage, error) {
 	model.eventQuery = query
-	return EventPage{Items: append([]Event(nil), model.events...)}, nil
+	model.eventQueries = append(model.eventQueries, query)
+	return EventPage{Items: append([]Event(nil), model.events...), NextCursor: model.eventNextCursor}, nil
 }
 
 func testProvider() *testReadModel {
@@ -65,16 +89,17 @@ func testProvider() *testReadModel {
 		ClosedAt:                &closedAt,
 	}
 	event := Event{
-		ID:           10,
-		BacklogID:    1,
-		EpicID:       2,
-		BacklogTitle: backlog.Title,
-		Actor:        "actor <img src=x>",
-		EventType:    "commented",
-		Payload:      `{"body":"</code><script>alert(2)</script>"}`,
-		Comment:      "Comment <script>alert(3)</script>\nsecond line",
-		OccurredAt:   "2026-08-23T00:02:00Z",
-		Sequence:     3,
+		ID:             10,
+		BacklogID:      1,
+		EpicID:         2,
+		BacklogTitle:   backlog.Title,
+		Actor:          "actor <img src=x>",
+		EventType:      "commented",
+		PayloadVersion: 1,
+		Payload:        `{"body":"</code><script>alert(2)</script>"}`,
+		Comment:        "Comment <script>alert(3)</script>\nsecond line",
+		OccurredAt:     "2026-08-23T00:02:00Z",
+		Sequence:       3,
 	}
 	return &testReadModel{
 		epics:    []Epic{{ID: 2, Title: "Epic <script>alert(1)</script>"}},
@@ -168,7 +193,7 @@ func TestServerRoutesAndSecurityHeaders(t *testing.T) {
 func TestServerEscapesUntrustedHTML(t *testing.T) {
 	model := testProvider()
 	handler := testHandler(t, model)
-	for _, requestPath := range []string{"/", "/backlogs/1", "/backlogs/1?raw=1"} {
+	for _, requestPath := range []string{"/", "/backlogs/1", "/backlogs/1?event_view=json", "/backlogs/1?raw=1"} {
 		t.Run(requestPath, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, requestPath, nil))
@@ -179,8 +204,11 @@ func TestServerEscapesUntrustedHTML(t *testing.T) {
 			if strings.Contains(body, "<script>alert") || strings.Contains(body, "<img src=x>") {
 				t.Fatalf("unescaped HTML found in response: %s", body)
 			}
-			escapedValues := []string{"&lt;script&gt;", "&lt;img src=x&gt;"}
-			if strings.Contains(requestPath, "raw=1") {
+			escapedValues := []string{"&lt;script&gt;"}
+			if requestPath != "/" {
+				escapedValues = append(escapedValues, "&lt;img src=x&gt;")
+			}
+			if strings.Contains(requestPath, "event_view=json") || strings.Contains(requestPath, "raw=1") {
 				escapedValues = append(escapedValues, "&lt;/code&gt;")
 			}
 			for _, escaped := range escapedValues {
@@ -194,7 +222,7 @@ func TestServerEscapesUntrustedHTML(t *testing.T) {
 
 func TestServerRejectsMutationMethods(t *testing.T) {
 	handler := testHandler(t, testProvider())
-	paths := []string{"/", "/api/v1/backlogs", "/api/v1/backlogs/1", "/api/v1/backlogs/1/dependencies", "/healthz"}
+	paths := []string{"/", "/epics", "/api/v1/backlogs", "/api/v1/backlogs/1", "/api/v1/backlogs/1/dependencies", "/healthz"}
 	methods := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 	for _, method := range methods {
 		for _, requestPath := range paths {
@@ -218,10 +246,10 @@ func TestServerPassesFiltersToReadModel(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("GET / status = %d; body=%s", recorder.Code, recorder.Body.String())
 	}
-	if model.backlogQuery.EpicID == nil || *model.backlogQuery.EpicID != 2 || model.backlogQuery.Status != "open" || model.backlogQuery.Assignee != "worker<&" || model.backlogQuery.Search != "needle" {
-		t.Fatalf("backlog query = %#v", model.backlogQuery)
+	if len(model.backlogQueries) != 0 {
+		t.Fatalf("timeline unexpectedly loaded backlog pages: %#v", model.backlogQueries)
 	}
-	if model.eventQuery.EpicID == nil || *model.eventQuery.EpicID != 2 || model.eventQuery.BacklogID == nil || *model.eventQuery.BacklogID != 1 || model.eventQuery.Order != "asc" {
+	if model.eventQuery.EpicID == nil || *model.eventQuery.EpicID != 2 || model.eventQuery.BacklogID == nil || *model.eventQuery.BacklogID != 1 || model.eventQuery.Order != "asc" || model.eventQuery.Limit != 100 {
 		t.Fatalf("event query = %#v", model.eventQuery)
 	}
 	if !strings.Contains(recorder.Body.String(), `aria-current="page">Timeline`) {
@@ -324,7 +352,7 @@ func TestServerReadModelFailureDoesNotLeakError(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/?view=timeline", nil))
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("GET / status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
 	}
@@ -352,5 +380,198 @@ func TestServerHeadDoesNotWriteBody(t *testing.T) {
 		t.Fatal(err)
 	} else if len(body) != 0 {
 		t.Fatalf("HEAD response body length = %d, want 0", len(body))
+	}
+}
+
+func TestEventPresentationClassifiesSchemasAndPrettyPrintsJSON(t *testing.T) {
+	events := []Event{
+		{
+			ID: 1, EventType: "status_changed", PayloadVersion: 1,
+			Payload: `{"from":"open","to":"in_progress","reason":"start"}`,
+		},
+		{ID: 2, EventType: "future_event", PayloadVersion: 99, Payload: `{"future":true}`},
+		{ID: 3, EventType: "status_changed", PayloadVersion: 1, Payload: `{"from":"open","to":"done"}`},
+		{ID: 4, EventType: "commented", PayloadVersion: 1, Payload: "not-json"},
+	}
+	views := makeEventViews(events)
+	if got := views[0].PresentationState; got != "known" {
+		t.Fatalf("known event state = %q", got)
+	}
+	if got := views[0].Summary; got != "Open → In Progress" {
+		t.Fatalf("status summary = %q", got)
+	}
+	if strings.Contains(views[0].Summary, "from") || !strings.Contains(views[0].RawJSON, "\n  \"from\": \"open\"") {
+		t.Fatalf("status presentation/raw JSON = %#v", views[0])
+	}
+	if len(views[0].Fields) != 2 || views[0].Fields[1].Label != "Reason" || !views[0].Fields[1].Multiline {
+		t.Fatalf("status fields = %#v", views[0].Fields)
+	}
+	if views[1].PresentationState != "unknown" || views[1].Summary == views[1].RawJSON || len(views[1].Fields) != 0 {
+		t.Fatalf("unknown presentation = %#v", views[1])
+	}
+	if views[2].PresentationState != "invalid" || views[2].Summary == views[2].RawJSON || len(views[2].Fields) != 0 {
+		t.Fatalf("invalid presentation = %#v", views[2])
+	}
+	if views[3].RawJSON != "not-json" || views[3].PresentationState != "invalid" {
+		t.Fatalf("invalid JSON presentation = %#v", views[3])
+	}
+}
+
+func TestEventAPIIncludesPresentationAndUTCValue(t *testing.T) {
+	model := testProvider()
+	model.events = []Event{{
+		ID: 10, BacklogID: 1, EpicID: 2, Actor: "worker", EventType: "status_changed", PayloadVersion: 1,
+		Payload: `{"from":"open","to":"in_progress"}`, OccurredAt: "2026-08-23T02:03:04+02:00",
+	}}
+	handler := testHandler(t, model)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/events", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET events status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	var page EventPage
+	if err := json.NewDecoder(recorder.Body).Decode(&page); err != nil {
+		t.Fatalf("decode event page: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("event page = %#v", page)
+	}
+	event := page.Items[0]
+	if event.PayloadVersion != 1 || event.Presentation.State != "known" || event.Presentation.Summary != "Open → In Progress" {
+		t.Fatalf("event presentation = %#v", event)
+	}
+	if event.OccurredAt != "2026-08-23T00:03:04Z" {
+		t.Fatalf("occurred_at = %q, want UTC RFC3339", event.OccurredAt)
+	}
+}
+
+func TestDashboardLoadsOnlySelectedViewAndPreservesCursors(t *testing.T) {
+	model := testProvider()
+	model.backlogNextCursor = "next-backlog"
+	model.eventNextCursor = "next-event"
+	server, err := NewServer(model, WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters := parseIndexFilters(url.Values{
+		"view":                      {"kanban"},
+		"epic":                      {"2"},
+		"assignee":                  {"worker"},
+		"q":                         {"needle"},
+		"kanban_open_cursor":        {"open-cursor"},
+		"kanban_in_progress_cursor": {"progress-cursor"},
+	})
+	view, err := server.loadIndex(t.Context(), filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(model.backlogQueries) != 4 || len(model.eventQueries) != 0 || len(view.Columns) != 4 {
+		t.Fatalf("kanban loads = backlog %#v events %#v view %#v", model.backlogQueries, model.eventQueries, view)
+	}
+	if model.backlogQueries[0].Limit != kanbanPageLimit || model.backlogQueries[0].Cursor != "open-cursor" || model.backlogQueries[0].Status != "open" {
+		t.Fatalf("first kanban query = %#v", model.backlogQueries[0])
+	}
+	if !view.Columns[0].Page.HasCursor || !view.Columns[0].Page.HasNext || !strings.Contains(view.Columns[0].Page.NextURL, "kanban_in_progress_cursor=progress-cursor") || !strings.Contains(view.Columns[0].Page.NextURL, "epic=2") {
+		t.Fatalf("kanban page URL = %#v", view.Columns[0].Page)
+	}
+
+	model = testProvider()
+	model.backlogNextCursor = "list-next"
+	server.provider = model
+	filters = parseIndexFilters(url.Values{"view": {"list"}, "list_cursor": {"list-cursor"}})
+	view, err = server.loadIndex(t.Context(), filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(model.backlogQueries) != 1 || len(model.eventQueries) != 0 || model.backlogQueries[0].Limit != listPageLimit || model.backlogQueries[0].Cursor != "list-cursor" || len(view.Columns) != 0 {
+		t.Fatalf("list loads = backlog %#v events %#v view %#v", model.backlogQueries, model.eventQueries, view)
+	}
+	if !view.ListPage.HasCursor || !view.ListPage.HasNext || !strings.Contains(view.ListPage.NextURL, "list_cursor=list-next") {
+		t.Fatalf("list page = %#v", view.ListPage)
+	}
+
+	model = testProvider()
+	model.eventNextCursor = "timeline-next"
+	server.provider = model
+	filters = parseIndexFilters(url.Values{"view": {"timeline"}, "timeline_cursor": {"timeline-cursor"}})
+	view, err = server.loadIndex(t.Context(), filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(model.backlogQueries) != 0 || len(model.eventQueries) != 1 || model.eventQueries[0].Limit != timelinePageLimit || model.eventQueries[0].Cursor != "timeline-cursor" || len(view.Backlogs) != 0 {
+		t.Fatalf("timeline loads = backlog %#v events %#v view %#v", model.backlogQueries, model.eventQueries, view)
+	}
+	if !view.TimelinePage.HasCursor || !view.TimelinePage.HasNext || !strings.Contains(view.TimelinePage.NextURL, "timeline_cursor=timeline-next") {
+		t.Fatalf("timeline page = %#v", view.TimelinePage)
+	}
+}
+
+func TestEpicsPageRouteBuildsCardsAndSupportsHead(t *testing.T) {
+	model := testProvider()
+	model.epics = []Epic{{ID: 2, Title: "Epic", Description: "Short description", UpdatedAt: "2026-08-23T00:03:04+02:00"}}
+	model.backlogs = make([]Backlog, 13)
+	for index := range model.backlogs {
+		status := "done"
+		if index == 0 {
+			status = "open"
+		}
+		model.backlogs[index] = Backlog{ID: int64(index + 1), EpicID: 2, Title: "Backlog", Status: status}
+	}
+	server, err := NewServer(model, WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.templates.New("epics.html").Parse(`{{.PageTitle}}|{{range .Cards}}{{.Anchor}}|{{len .Backlogs}}|{{.HasMoreBacklogs}}|{{.AllBacklogsURL}}|{{.UpdatedAt.FallbackUTC}}{{end}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/epics?q=needle", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /epics status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, "epic-2|12|true|/?view=list&amp;epic=2|2026-08-22 22:03:04 UTC") {
+		t.Fatalf("epics body = %s", body)
+	}
+	if len(model.backlogQueries) != 1 || model.backlogQueries[0].Limit != epicChildFetchLimit || model.backlogQueries[0].EpicID == nil || *model.backlogQueries[0].EpicID != 2 {
+		t.Fatalf("epic child query = %#v", model.backlogQueries)
+	}
+
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodHead, "/epics", nil))
+	if recorder.Code != http.StatusOK || recorder.Body.Len() != 0 {
+		t.Fatalf("HEAD /epics status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestEpicsPageSearchMatchesCanonicalIDWithoutBroadening(t *testing.T) {
+	model := testProvider()
+	model.filterEpics = true
+	model.epics = []Epic{
+		{ID: 9, Title: "Target epic", Description: "Target short description"},
+		{ID: 90, Title: "Unrelated epic", Description: "Different short description"},
+	}
+	server, err := NewServer(model, WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.templates.New("epics.html").Parse(`{{range .Cards}}{{.DisplayID}}|{{.Title}}{{end}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/epics?q=EP-9", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /epics?q=EP-9 status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	if got, want := recorder.Body.String(), "EP-9|Target epic"; got != want {
+		t.Fatalf("GET /epics?q=EP-9 body = %q, want %q", got, want)
+	}
+	if len(model.epicQueries) != 1 || model.epicQueries[0].Search != "EP-9" {
+		t.Fatalf("epic queries = %#v", model.epicQueries)
+	}
+	if len(model.backlogQueries) != 1 || model.backlogQueries[0].EpicID == nil || *model.backlogQueries[0].EpicID != 9 {
+		t.Fatalf("child backlog queries = %#v", model.backlogQueries)
 	}
 }

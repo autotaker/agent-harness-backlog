@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{.PageTitle}}</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script type="module" src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="page-container site-header__inner">
+        <p class="product-name"><a href="/">Agent Backlog</a></p>
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="/">{{template "icon-dashboard" .}} <span>Dashboard</span></a>
+          <a href="/epics" aria-current="page">{{template "icon-epics" .}} <span>Epics</span></a>
+        </nav>
+        <p class="site-context"><span class="context-label">Read-only</span> · Time zone: <span data-time-zone>UTC (JavaScript unavailable)</span></p>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-container epics-page" data-page="epics" data-api-refresh="/api/v1/epics?limit=1">
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">Read-only workspace</p>
+          <h1>Epics</h1>
+          <p class="page-intro">Review epic descriptions and the first linked tasks. Use the dashboard for the complete backlog list.</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="button button--secondary" data-reload>{{template "icon-refresh" .}} <span>Reload</span></button>
+        </div>
+      </header>
+
+      <section class="filter-panel" aria-labelledby="epic-filter-heading">
+        <h2 id="epic-filter-heading">Find an epic</h2>
+        <form method="get" action="/epics" class="filter-form epic-search-form">
+          <div class="field field--wide">
+            <label for="epic-search">Search ID, title, or description</label>
+            <input id="epic-search" name="q" type="search" value="{{.Search}}" autocomplete="off">
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="button">Apply search</button>
+            {{if .HasSearch}}<a class="button button--link" href="/epics">Clear search</a>{{end}}
+          </div>
+        </form>
+      </section>
+
+      {{if .Cards}}
+        <section class="epic-card-grid" aria-labelledby="epic-results-heading">
+          <h2 id="epic-results-heading" class="visually-hidden">Epic results</h2>
+          {{range .Cards}}
+            <article id="{{.Anchor}}" class="epic-card" aria-labelledby="{{.Anchor}}-heading">
+              <header class="epic-card__heading">
+                <p class="eyebrow">{{.DisplayID}}</p>
+                <h3 id="{{.Anchor}}-heading">{{.Title}}</h3>
+              </header>
+              <div class="epic-card__description">
+                {{if .HasDescription}}<p>{{.Description}}</p>{{else}}<p class="muted">No description.</p>{{end}}
+              </div>
+              <p class="epic-card__updated">{{template "icon-clock" .}} Updated <time datetime="{{.UpdatedAt.RFC3339}}" data-local-time>{{.UpdatedAt.FallbackUTC}}</time></p>
+              <section class="epic-card__tasks" aria-labelledby="{{.Anchor}}-tasks-heading">
+                <h4 id="{{.Anchor}}-tasks-heading">Linked tasks</h4>
+                {{if .Backlogs}}
+                  <ul class="epic-task-list">
+                    {{range .Backlogs}}
+                      <li>
+                        <a href="{{.DetailURL}}"><span class="table-id"><code>{{.DisplayID}}</code></span> <span class="table-title">{{.Title}}</span></a>
+                        <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span>
+                      </li>
+                    {{end}}
+                  </ul>
+                {{else}}
+                  <p class="state state--empty">No linked tasks.</p>
+                {{end}}
+                {{if .HasMoreBacklogs}}<p><a class="button button--link" href="{{.AllBacklogsURL}}">View all tasks</a></p>{{end}}
+              </section>
+            </article>
+          {{end}}
+        </section>
+      {{else}}
+        <p class="state state--empty">No epics match the current search.</p>
+      {{end}}
+
+      {{if or .Page.HasNext .Page.HasCursor}}
+        <nav class="page-pagination" aria-label="Epic page controls">
+          {{if .Page.HasCursor}}<a href="{{.Page.FirstURL}}">First page</a>{{end}}
+          {{if .Page.HasNext}}<a href="{{.Page.NextURL}}">Next 12 epics</a>{{end}}
+        </nav>
+      {{end}}
+
+      <p class="client-status" data-client-status role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

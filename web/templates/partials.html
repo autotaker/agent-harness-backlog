@@ -1,0 +1,48 @@
+{{define "event-fields"}}
+  {{if .Fields}}
+    <dl class="event-fields">
+      {{range .Fields}}
+        <div>
+          <dt>{{.Label}}</dt>
+          <dd>
+            {{if eq .Kind "change"}}
+              <span class="event-change">
+                {{if .FromHref}}<a href="{{.FromHref}}">{{.From}}</a>{{else}}<span>{{.From}}</span>{{end}}
+                <span class="event-change__arrow" aria-hidden="true">→</span>
+                {{if .ToHref}}<a href="{{.ToHref}}">{{.To}}</a>{{else}}<span>{{.To}}</span>{{end}}
+              </span>
+            {{else if eq .Kind "link"}}
+              <a href="{{.Href}}">{{.Value}}</a>
+            {{else if .Multiline}}
+              <span class="event-field__multiline">{{.Value}}</span>
+            {{else}}
+              <span>{{.Value}}</span>
+            {{end}}
+          </dd>
+        </div>
+      {{end}}
+    </dl>
+  {{end}}
+{{end}}
+
+{{define "event-state"}}
+  {{if eq .PresentationState "unknown"}}
+    <p class="event-state event-state--unknown">This event type or payload version is not supported.</p>
+  {{else if eq .PresentationState "invalid"}}
+    <p class="event-state event-state--invalid">The known event payload is invalid.</p>
+  {{end}}
+{{end}}
+
+{{define "event-json"}}
+  <div class="event-payload">
+    {{if eq .PresentationState "unknown"}}
+      <p class="event-payload__notice">Raw payload shown because this event type or payload version is not supported.</p>
+    {{else if eq .PresentationState "invalid"}}
+      <p class="event-payload__notice">Raw payload shown because the known event payload is invalid.</p>
+    {{else}}
+      <p class="event-payload__notice">Formatted JSON payload.</p>
+    {{end}}
+    <pre><code data-json-code>{{.RawJSON}}</code></pre>
+    <template hidden><code>{{.RawPayload}}</code></template>
+  </div>
+{{end}}

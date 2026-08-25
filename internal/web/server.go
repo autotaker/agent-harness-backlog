@@ -183,6 +183,8 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	switch {
 	case request.URL.Path == "/":
 		s.handleIndex(writer, request)
+	case request.URL.Path == "/epics":
+		s.handleEpicsPage(writer, request)
 	case request.URL.Path == "/healthz":
 		s.handleHealth(writer, request)
 	case request.URL.Path == "/api/v1/epics":
@@ -233,8 +235,22 @@ func (s *Server) handleEpics(writer http.ResponseWriter, request *http.Request) 
 		writeReadModelError(writer, request, err)
 		return
 	}
-	page.Items = nonNilEpics(page.Items)
+	page.Items = normalizeEpics(nonNilEpics(page.Items))
 	writeJSON(writer, request, http.StatusOK, page)
+}
+
+func (s *Server) handleEpicsPage(writer http.ResponseWriter, request *http.Request) {
+	query, err := parseEpicsPageQuery(request.URL.Query())
+	if err != nil {
+		s.renderError(writer, request, http.StatusBadRequest, "Invalid query", "The requested page query is invalid.", "/epics")
+		return
+	}
+	view, err := s.loadEpicsView(request.Context(), query)
+	if err != nil {
+		s.renderError(writer, request, http.StatusServiceUnavailable, "Epics unavailable", "The read model is temporarily unavailable. Please try again.", makeEpicsURL(query.Search, query.Cursor))
+		return
+	}
+	s.renderTemplate(writer, request, http.StatusOK, "epics.html", view)
 }
 
 func (s *Server) handleBacklogs(writer http.ResponseWriter, request *http.Request) {
@@ -248,7 +264,7 @@ func (s *Server) handleBacklogs(writer http.ResponseWriter, request *http.Reques
 		writeReadModelError(writer, request, err)
 		return
 	}
-	page.Items = nonNilBacklogs(page.Items)
+	page.Items = normalizeBacklogs(nonNilBacklogs(page.Items))
 	writeJSON(writer, request, http.StatusOK, page)
 }
 
@@ -263,7 +279,7 @@ func (s *Server) handleEvents(writer http.ResponseWriter, request *http.Request)
 		writeReadModelError(writer, request, err)
 		return
 	}
-	page.Items = nonNilEvents(page.Items)
+	page.Items = normalizeEvents(nonNilEvents(page.Items))
 	writeJSON(writer, request, http.StatusOK, page)
 }
 
@@ -297,7 +313,8 @@ func (s *Server) handleBacklogAPI(writer http.ResponseWriter, request *http.Requ
 	}
 	detail.Dependencies = nonNilDependencies(detail.Dependencies)
 	detail.ReverseDependencies = nonNilDependencies(detail.ReverseDependencies)
-	detail.Events = nonNilEvents(detail.Events)
+	detail.Events = normalizeEvents(nonNilEvents(detail.Events))
+	detail.Backlog = normalizeBacklog(detail.Backlog)
 	writeJSON(writer, request, http.StatusOK, detail)
 }
 
@@ -316,7 +333,7 @@ func (s *Server) handleBacklogPage(writer http.ResponseWriter, request *http.Req
 		s.renderError(writer, request, http.StatusServiceUnavailable, "Backlog unavailable", "The read model is temporarily unavailable. Please try again.", "/")
 		return
 	}
-	view := makeDetailView(detail, request.URL.Query().Get("raw") == "1" || request.URL.Query().Get("raw") == "true")
+	view := makeDetailView(detail, parseEventView(request.URL.Query()))
 	s.renderTemplate(writer, request, http.StatusOK, "detail.html", view)
 }
 
@@ -382,6 +399,17 @@ func parseEpicQuery(values url.Values) (EpicQuery, error) {
 		return EpicQuery{}, err
 	}
 	return EpicQuery{PageQuery: page, Search: boundedQueryValue(values.Get("q"))}, nil
+}
+
+func parseEpicsPageQuery(values url.Values) (EpicQuery, error) {
+	cursor := strings.TrimSpace(values.Get("cursor"))
+	if len(cursor) > 512 {
+		return EpicQuery{}, errors.New("cursor is too long")
+	}
+	return EpicQuery{
+		PageQuery: PageQuery{Limit: epicPageLimit, Cursor: parseCursor(cursor)},
+		Search:    boundedQueryValue(values.Get("q")),
+	}, nil
 }
 
 func parseBacklogQuery(values url.Values) (BacklogQuery, error) {

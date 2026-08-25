@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sort"
 	"strconv"
@@ -28,15 +27,36 @@ func (p *webProvider) ListEpics(ctx context.Context, query web.EpicQuery) (web.E
 	if err != nil {
 		return web.EpicPage{}, err
 	}
+	searchID, hasSearchID := normalizeEpicSearchID(query.Search)
 	items := make([]web.Epic, 0, len(epics))
 	for _, epic := range epics {
-		if query.Search != "" && !containsAny(epic.Title, query.Search, stringValue(epic.ShortDescription)) {
-			continue
+		if query.Search != "" {
+			matchesID := hasSearchID && epic.ID == searchID
+			matchesText := containsAny(epic.Title, query.Search, stringValue(epic.ShortDescription))
+			if !matchesID && !matchesText {
+				continue
+			}
 		}
 		items = append(items, web.Epic{ID: epic.ID, Title: epic.Title, Description: stringValue(epic.ShortDescription), CreatedAt: timeString(epic.CreatedAt), UpdatedAt: timeString(epic.UpdatedAt)})
 	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	page, cursor := paginate(items, query.Cursor, query.Limit)
 	return web.EpicPage{Items: page, NextCursor: cursor}, nil
+}
+
+func normalizeEpicSearchID(value string) (int64, bool) {
+	value = strings.TrimSpace(value)
+	const prefix = "EP-"
+	if len(value) <= len(prefix) || !strings.EqualFold(value[:len(prefix)], prefix) {
+		return 0, false
+	}
+
+	value = value[len(prefix):]
+	if strings.HasPrefix(value, "+") || strings.HasPrefix(value, "-") {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(value, 10, 64)
+	return id, err == nil && id > 0
 }
 
 func (p *webProvider) ListBacklogs(ctx context.Context, query web.BacklogQuery) (web.BacklogPage, error) {
@@ -62,6 +82,17 @@ func (p *webProvider) ListBacklogs(ctx context.Context, query web.BacklogQuery) 
 		}
 		items = append(items, converted)
 	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].EpicID != items[j].EpicID {
+			return items[i].EpicID < items[j].EpicID
+		}
+		rankI := webStatusRank(items[i].Status)
+		rankJ := webStatusRank(items[j].Status)
+		if rankI != rankJ {
+			return rankI < rankJ
+		}
+		return items[i].ID < items[j].ID
+	})
 	page, cursor := paginate(items, query.Cursor, query.Limit)
 	return web.BacklogPage{Items: page, NextCursor: cursor}, nil
 }
@@ -147,14 +178,23 @@ func (p *webProvider) ListEvents(ctx context.Context, query web.EventQuery) (web
 	items := make([]web.Event, 0, len(events))
 	for _, event := range events {
 		converted := toWebEvent(event)
-		if query.Search != "" && !containsAny(converted.BacklogTitle, query.Search, converted.Actor, converted.EventType, converted.PayloadSummary) {
+		if query.Search != "" && !containsAny(converted.BacklogTitle, query.Search, converted.Actor, converted.EventType, converted.PayloadSummary, converted.Comment) {
 			continue
 		}
 		items = append(items, converted)
 	}
-	if query.Order == "desc" {
-		sort.SliceStable(items, func(i, j int) bool { return items[i].OccurredAt > items[j].OccurredAt })
-	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].OccurredAt != items[j].OccurredAt {
+			if query.Order == "asc" {
+				return items[i].OccurredAt < items[j].OccurredAt
+			}
+			return items[i].OccurredAt > items[j].OccurredAt
+		}
+		if query.Order == "asc" {
+			return items[i].ID < items[j].ID
+		}
+		return items[i].ID > items[j].ID
+	})
 	page, cursor := paginate(items, query.Cursor, query.Limit)
 	return web.EventPage{Items: page, NextCursor: cursor}, nil
 }
@@ -173,16 +213,42 @@ func toWebBacklog(backlog domain.Backlog) web.Backlog {
 }
 
 func toWebEvent(event domain.Event) web.Event {
-	var payloadSummary string
-	var comment string
-	var decoded map[string]any
-	if json.Unmarshal(event.Payload, &decoded) == nil {
-		if value, ok := decoded["body"].(string); ok {
-			comment = value
-		}
-		payloadSummary = string(event.Payload)
+	converted := web.Event{
+		ID:             event.ID,
+		BacklogID:      event.BacklogID,
+		EpicID:         event.EpicID,
+		BacklogTitle:   event.BacklogTitle,
+		Actor:          event.Actor,
+		EventType:      string(event.EventType),
+		PayloadVersion: event.PayloadVersion,
+		Payload:        string(event.Payload),
+		OccurredAt:     timeString(event.OccurredAt),
+		Sequence:       event.Sequence,
 	}
-	return web.Event{ID: event.ID, BacklogID: event.BacklogID, EpicID: event.EpicID, BacklogTitle: event.BacklogTitle, Actor: event.Actor, EventType: string(event.EventType), Payload: string(event.Payload), PayloadSummary: payloadSummary, Comment: comment, OccurredAt: timeString(event.OccurredAt), Sequence: event.Sequence}
+	converted.Presentation = web.PresentEvent(converted)
+	converted.PayloadSummary = converted.Presentation.Summary
+	for _, field := range converted.Presentation.Fields {
+		if field.Label == "Comment" {
+			converted.Comment = field.Value
+			break
+		}
+	}
+	return converted
+}
+
+func webStatusRank(status string) int {
+	switch status {
+	case "open":
+		return 0
+	case "in_progress":
+		return 1
+	case "done":
+		return 2
+	case "cancelled":
+		return 3
+	default:
+		return 4
+	}
 }
 
 func stringValue(value *string) string {

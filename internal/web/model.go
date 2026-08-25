@@ -91,17 +91,43 @@ type Dependency struct {
 
 // Event is the Web-safe projection of an immutable Backlog event.
 type Event struct {
-	ID             int64  `json:"id"`
-	BacklogID      int64  `json:"backlog_id"`
-	EpicID         int64  `json:"epic_id"`
-	BacklogTitle   string `json:"backlog_title,omitempty"`
-	Actor          string `json:"actor"`
-	EventType      string `json:"event_type"`
-	Payload        string `json:"payload,omitempty"`
-	PayloadSummary string `json:"payload_summary,omitempty"`
-	Comment        string `json:"comment,omitempty"`
-	OccurredAt     string `json:"occurred_at"`
-	Sequence       int64  `json:"sequence"`
+	ID             int64             `json:"id"`
+	BacklogID      int64             `json:"backlog_id"`
+	EpicID         int64             `json:"epic_id"`
+	BacklogTitle   string            `json:"backlog_title,omitempty"`
+	Actor          string            `json:"actor"`
+	EventType      string            `json:"event_type"`
+	PayloadVersion int               `json:"payload_version"`
+	Payload        string            `json:"payload"`
+	PayloadSummary string            `json:"payload_summary,omitempty"`
+	Presentation   EventPresentation `json:"presentation"`
+	Comment        string            `json:"comment,omitempty"`
+	OccurredAt     string            `json:"occurred_at"`
+	Sequence       int64             `json:"sequence"`
+}
+
+// EventPresentation is the safe, typed presentation of one event payload.
+// State is known only when the event type, payload version, and payload all
+// pass the corresponding fixed schema decoder.
+type EventPresentation struct {
+	State   string       `json:"state"`
+	Label   string       `json:"label"`
+	Summary string       `json:"summary"`
+	Fields  []EventField `json:"fields"`
+}
+
+// EventField is one human-readable value, change, or same-origin link in an
+// EventPresentation.
+type EventField struct {
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Value     string `json:"value,omitempty"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	Href      string `json:"href,omitempty"`
+	FromHref  string `json:"from_href,omitempty"`
+	ToHref    string `json:"to_href,omitempty"`
+	Multiline bool   `json:"multiline"`
 }
 
 // EpicPage is a paginated Epic result.

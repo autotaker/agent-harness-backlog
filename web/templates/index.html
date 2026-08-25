@@ -3,22 +3,24 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Agent Backlog</title>
+    <title>Dashboard - Agent Backlog</title>
     <link rel="stylesheet" href="/static/app.css">
-    <script src="/static/app.js" defer></script>
+    <script type="module" src="/static/app.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header">
       <div class="page-container site-header__inner">
         <p class="product-name"><a href="/">Agent Backlog</a></p>
-        <nav aria-label="Primary navigation">
-          <a href="/">Dashboard</a>
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="/" aria-current="page">{{template "icon-dashboard" .}} <span>Dashboard</span></a>
+          <a href="/epics">{{template "icon-epics" .}} <span>Epics</span></a>
         </nav>
+        <p class="site-context"><span class="context-label">Read-only</span> · Time zone: <span data-time-zone>UTC (JavaScript unavailable)</span></p>
       </div>
     </header>
 
-    <main id="main-content" class="page-container" data-api-refresh="/api/v1/backlogs?limit=1">
+    <main id="main-content" class="page-container" data-page="dashboard" data-api-refresh="/api/v1/backlogs?limit=1">
       <header class="page-heading">
         <div>
           <p class="eyebrow">Read-only workspace</p>
@@ -26,8 +28,8 @@
           <p class="page-intro">Inspect current work, dependencies, and immutable event history. Use the CLI for changes.</p>
         </div>
         <div class="page-actions">
-          <p class="last-updated">Last updated <time data-last-updated datetime="{{.LastUpdated.RFC3339}}">{{.LastUpdated.Display}}</time></p>
-          <button type="button" class="button button--secondary" data-reload>Reload</button>
+          <p class="last-updated">Last updated <time datetime="{{.LastUpdated.RFC3339}}" data-local-time data-last-updated>{{.LastUpdated.FallbackUTC}}</time></p>
+          <button type="button" class="button button--secondary" data-reload>{{template "icon-refresh" .}} <span>Reload</span></button>
         </div>
       </header>
 
@@ -124,71 +126,100 @@
       {{end}}
 
       <nav class="view-switcher" aria-label="Backlog views">
-        <a href="{{.ViewURLs.Kanban}}" {{if eq .ActiveView "kanban"}}aria-current="page"{{end}}>Kanban</a>
-        <a href="{{.ViewURLs.Timeline}}" {{if eq .ActiveView "timeline"}}aria-current="page"{{end}}>Timeline</a>
-        <a href="{{.ViewURLs.List}}" {{if eq .ActiveView "list"}}aria-current="page"{{end}}>List</a>
+        <a href="{{.ViewURLs.Kanban}}" {{if eq .ActiveView "kanban"}}aria-current="page"{{end}}>Kanban {{template "icon-kanban" .}}</a>
+        <a href="{{.ViewURLs.Timeline}}" {{if eq .ActiveView "timeline"}}aria-current="page"{{end}}>Timeline {{template "icon-timeline" .}}</a>
+        <a href="{{.ViewURLs.List}}" {{if eq .ActiveView "list"}}aria-current="page"{{end}}>List {{template "icon-list" .}}</a>
       </nav>
 
       <section id="view-kanban" class="view-panel" data-view-panel="kanban" aria-labelledby="kanban-heading" {{if ne .ActiveView "kanban"}}hidden{{end}}>
         <header class="section-heading">
-          <h2 id="kanban-heading">Kanban</h2>
-          <p>Backlogs grouped by lifecycle status. Open cards include dependency availability.</p>
+          <div>
+            <h2 id="kanban-heading">Kanban</h2>
+            <p>Backlogs grouped by lifecycle status. Open cards include dependency availability.</p>
+          </div>
         </header>
-        <div class="kanban-board">
-          {{range .Columns}}
-            <section class="kanban-column" data-status="{{.Status}}" aria-labelledby="column-{{.Status}}-heading">
-              <header class="kanban-column__heading">
-                <h3 id="column-{{.Status}}-heading">{{.Label}}</h3>
-                <span class="count">{{len .Items}}</span>
-              </header>
-              {{if .Items}}
-                <ol class="backlog-cards">
-                  {{range .Items}}
-                    <li>
-                      <article class="backlog-card {{.StatusClass}}" aria-labelledby="card-{{.ID}}-title">
-                        <p class="backlog-card__meta"><code>{{.DisplayID}}</code> <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></p>
-                        <h4 id="card-{{.ID}}-title" class="backlog-card__title"><a href="{{.DetailURL}}">{{.Title}}</a></h4>
-                        <p class="backlog-card__epic">{{.EpicLabel}} — {{.EpicTitle}}</p>
-                        <p class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</p>
-                        <dl class="compact-details">
-                          <div><dt>Assignee</dt><dd>{{.Assignee}}</dd></div>
-                          <div><dt>Dependencies</dt><dd>{{.Dependencies}}</dd></div>
-                          <div><dt>Updated</dt><dd><time datetime="{{.UpdatedAt.RFC3339}}">{{.UpdatedAt.Display}}</time></dd></div>
-                        </dl>
-                      </article>
-                    </li>
+        <div class="kanban-scroll" role="region" aria-label="Kanban board" tabindex="0">
+          <div class="kanban-board">
+            {{range .Columns}}
+              <section id="{{.Anchor}}" class="kanban-column" data-status="{{.Status}}" aria-labelledby="column-{{.Status}}-heading">
+                <header class="kanban-column__heading">
+                  <div>
+                    <h3 id="column-{{.Status}}-heading">{{.Label}}</h3>
+                    <p class="count">{{len .Items}} items on this page</p>
+                  </div>
+                </header>
+                <div class="kanban-column__cards">
+                  {{if .Items}}
+                    <ol class="backlog-cards">
+                      {{range .Items}}
+                        <li>
+                          <article class="backlog-card {{.StatusClass}}" aria-labelledby="card-{{.ID}}-title">
+                            <p class="backlog-card__meta"><code>{{.DisplayID}}</code> <span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></p>
+                            <h4 id="card-{{.ID}}-title" class="backlog-card__title"><a href="{{.DetailURL}}">{{.Title}}</a></h4>
+                            <p class="backlog-card__epic"><a href="/epics">{{.EpicLabel}}</a> — {{.EpicTitle}}</p>
+                            {{if eq .Status "open"}}<p class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</p>{{end}}
+                            <dl class="compact-details">
+                              <div><dt>{{template "icon-assignee" .}} Assignee</dt><dd>{{.Assignee}}</dd></div>
+                              <div><dt>{{template "icon-dependency" .}} Dependencies</dt><dd>{{.Dependencies}}</dd></div>
+                              <div><dt>{{template "icon-clock" .}} Updated</dt><dd><time datetime="{{.UpdatedAt.RFC3339}}" data-local-time>{{.UpdatedAt.FallbackUTC}}</time></dd></div>
+                            </dl>
+                          </article>
+                        </li>
+                      {{end}}
+                    </ol>
+                  {{else}}
+                    <p class="state state--empty">No Backlogs in this column.</p>
                   {{end}}
-                </ol>
-              {{else}}
-                <p class="empty-message">No Backlogs in this column.</p>
-              {{end}}
-            </section>
-          {{end}}
+                </div>
+                <nav class="column-pagination" aria-label="{{.Label}} page controls">
+                  {{if .Page.HasCursor}}<a href="{{.Page.FirstURL}}">First page</a>{{else}}<span>First page</span>{{end}}
+                  {{if .Page.HasNext}}<a href="{{.Page.NextURL}}">Next 40 items</a>{{else}}<span>No more items</span>{{end}}
+                </nav>
+              </section>
+            {{end}}
+          </div>
         </div>
       </section>
 
       <section id="view-timeline" class="view-panel" data-view-panel="timeline" aria-labelledby="timeline-heading" {{if ne .ActiveView "timeline"}}hidden{{end}}>
         <header class="section-heading">
-          <h2 id="timeline-heading">Timeline</h2>
-          <p>Immutable event history grouped by date.</p>
+          <div>
+            <h2 id="timeline-heading">Timeline</h2>
+            <p>Immutable event history grouped by the browser's local date.</p>
+          </div>
+          <nav class="event-mode-switcher" aria-label="Timeline event detail">
+            <a href="{{.EventModeURLs.Rich}}" {{if eq .EventView "rich"}}aria-current="page"{{end}}>{{template "icon-rich" .}} <span>Rich</span></a>
+            <a href="{{.EventModeURLs.JSON}}" {{if eq .EventView "json"}}aria-current="page"{{end}}>{{template "icon-json" .}} <span>JSON</span></a>
+          </nav>
         </header>
         {{if .EventGroups}}
-          <ol class="timeline">
+          <ol class="timeline" data-local-timeline>
             {{range .EventGroups}}
-              <li class="timeline-group">
-                <h3>{{.Date}}</h3>
+              <li class="timeline-group" data-timeline-group>
+                <h3 data-timeline-date>{{.Date}}</h3>
                 <ol class="timeline-events">
                   {{range .Events}}
-                    <li>
+                    <li data-timeline-event>
                       <article class="event-card">
                         <header class="event-card__heading">
-                          <time datetime="{{.OccurredAt.RFC3339}}">{{.OccurredAt.Display}}</time>
+                          <time datetime="{{.OccurredAt.RFC3339}}" data-local-time>{{.OccurredAt.FallbackUTC}}</time>
                           <span class="event-card__actor">{{.Actor}}</span>
+                          <span class="event-card__type">{{.EventTypeLabel}}</span>
                           <code>{{.EventType}}</code>
+                          <span class="event-card__version">v{{.PayloadVersion}}</span>
                         </header>
-                        <p><a href="{{.BacklogURL}}"><code>{{.BacklogLabel}}</code> {{.BacklogTitle}}</a></p>
-                        <p class="event-summary">{{.Summary}}</p>
-                        {{if .Comment}}<p class="event-comment">{{.Comment}}</p>{{end}}
+                        <p class="event-backlog"><a href="{{.BacklogURL}}"><code>{{.BacklogLabel}}</code> {{.BacklogTitle}}</a></p>
+                        {{if eq $.EventView "json"}}
+                          {{template "event-json" .}}
+                        {{else}}
+                          <p class="event-summary">{{.Summary}}</p>
+                          {{if eq .PresentationState "known"}}
+                            {{template "event-fields" .}}
+                          {{else}}
+                            {{template "event-state" .}}
+                            {{template "event-json" .}}
+                          {{end}}
+                        {{end}}
                       </article>
                     </li>
                   {{end}}
@@ -199,42 +230,42 @@
         {{else}}
           <p class="state state--empty">No events match the current filters.</p>
         {{end}}
+        {{if or .TimelinePage.HasNext .TimelinePage.HasCursor}}
+          <nav class="page-pagination" aria-label="Timeline page controls">
+            {{if .TimelinePage.HasCursor}}<a href="{{.TimelinePage.FirstURL}}">First page</a>{{end}}
+            {{if .TimelinePage.HasNext}}<a href="{{.TimelinePage.NextURL}}">Next 100 events</a>{{end}}
+          </nav>
+        {{end}}
       </section>
 
       <section id="view-list" class="view-panel" data-view-panel="list" aria-labelledby="list-heading" {{if ne .ActiveView "list"}}hidden{{end}}>
         <header class="section-heading">
-          <h2 id="list-heading">List</h2>
-          <p>Backlogs sorted by Epic, lifecycle status, and ID.</p>
+          <div>
+            <h2 id="list-heading">List</h2>
+            <p>Backlogs sorted by Epic, lifecycle status, and ID.</p>
+          </div>
         </header>
         {{if .Backlogs}}
           <div class="table-scroll">
-            <table>
+            <table class="backlog-table">
               <caption>Backlog list</caption>
               <thead>
                 <tr>
-                  <th scope="col">ID</th>
+                  <th scope="col">Backlog</th>
                   <th scope="col">Epic</th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Availability</th>
+                  <th scope="col">State</th>
                   <th scope="col">Assignee</th>
-                  <th scope="col">Dependencies</th>
-                  <th scope="col">Version</th>
                   <th scope="col">Updated</th>
                 </tr>
               </thead>
               <tbody>
                 {{range .Backlogs}}
                   <tr>
-                    <th scope="row"><a href="{{.DetailURL}}"><code>{{.DisplayID}}</code></a></th>
-                    <td>{{.EpicLabel}} — {{.EpicTitle}}</td>
-                    <td><a href="{{.DetailURL}}">{{.Title}}</a></td>
-                    <td><span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span></td>
-                    <td><span class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</span></td>
-                    <td>{{.Assignee}}</td>
-                    <td>{{.Dependencies}}</td>
-                    <td>{{.Version}}</td>
-                    <td><time datetime="{{.UpdatedAt.RFC3339}}">{{.UpdatedAt.Display}}</time></td>
+                    <th scope="row"><a class="backlog-table__link" href="{{.DetailURL}}"><span class="table-id"><code>{{.DisplayID}}</code></span> <span class="table-title">{{.Title}}</span></a></th>
+                    <td><span class="table-id"><code>{{.EpicLabel}}</code></span> <span class="table-epic__title">{{.EpicTitle}}</span></td>
+                    <td class="table-state"><span class="status-badge {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "open"}} <span class="availability {{.AvailabilityClass}}">{{.AvailabilityLabel}}</span>{{end}}</td>
+                    <td class="table-assignee">{{.Assignee}}</td>
+                    <td><time class="table-time" datetime="{{.UpdatedAt.RFC3339}}" data-local-time>{{.UpdatedAt.FallbackUTC}}</time></td>
                   </tr>
                 {{end}}
               </tbody>
@@ -242,6 +273,12 @@
           </div>
         {{else}}
           <p class="state state--empty">No Backlogs match the current filters.</p>
+        {{end}}
+        {{if or .ListPage.HasNext .ListPage.HasCursor}}
+          <nav class="page-pagination" aria-label="List page controls">
+            {{if .ListPage.HasCursor}}<a href="{{.ListPage.FirstURL}}">First page</a>{{end}}
+            {{if .ListPage.HasNext}}<a href="{{.ListPage.NextURL}}">Next 100 items</a>{{end}}
+          </nav>
         {{end}}
       </section>
 

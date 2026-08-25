@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/autotaker/agent-harness-backlog/internal/domain"
 )
 
 type indexFilters struct {
@@ -26,6 +28,38 @@ type indexFilters struct {
 	From      string
 	To        string
 	Order     string
+	EventView string
+	Kanban    map[string]string
+	List      string
+	Timeline  string
+}
+
+const (
+	kanbanPageLimit = 40
+	listPageLimit   = 100
+	// Timeline and list share the same bounded dashboard page size.
+	timelinePageLimit = 100
+)
+
+type statusOption struct {
+	Value string
+	Label string
+}
+
+var dashboardStatuses = []statusOption{
+	{Value: "open", Label: "Open"},
+	{Value: "in_progress", Label: "In Progress"},
+	{Value: "done", Label: "Done"},
+	{Value: "cancelled", Label: "Cancelled"},
+}
+
+func statusOptionFor(value string) statusOption {
+	for _, status := range dashboardStatuses {
+		if status.Value == value {
+			return status
+		}
+	}
+	return statusOption{Value: value, Label: "Unknown"}
 }
 
 type filterView struct {
@@ -53,25 +87,44 @@ type viewURLs struct {
 }
 
 type indexView struct {
-	ActiveView  string
-	Filters     filterView
-	ViewURLs    viewURLs
-	ReloadURL   string
-	HasFilters  bool
-	Epics       []optionView
-	Assignees   []string
-	EventTypes  []string
-	Columns     []columnView
-	Backlogs    []backlogView
-	EventGroups []eventGroupView
-	LastUpdated timeView
-	Error       string
+	ActiveView    string
+	EventView     string
+	Filters       filterView
+	ViewURLs      viewURLs
+	EventModeURLs eventModeURLs
+	ReloadURL     string
+	HasFilters    bool
+	Epics         []optionView
+	Assignees     []string
+	EventTypes    []string
+	Columns       []columnView
+	Backlogs      []backlogView
+	Events        []eventView
+	EventGroups   []eventGroupView
+	ListPage      pageLinksView
+	TimelinePage  pageLinksView
+	LastUpdated   timeView
+	Error         string
 }
 
 type columnView struct {
 	Status string
 	Label  string
 	Items  []backlogView
+	Page   pageLinksView
+	Anchor string
+}
+
+type pageLinksView struct {
+	HasNext   bool
+	NextURL   string
+	HasCursor bool
+	FirstURL  string
+}
+
+type eventModeURLs struct {
+	Rich string
+	JSON string
 }
 
 type backlogView struct {
@@ -102,18 +155,35 @@ type eventGroupView struct {
 }
 
 type eventView struct {
-	ID           int64
-	BacklogID    int64
-	BacklogLabel string
-	BacklogTitle string
-	BacklogURL   string
-	Actor        string
-	EventType    string
-	Summary      string
-	Comment      string
-	RawPayload   string
-	OccurredAt   timeView
-	Sequence     int64
+	ID                int64
+	BacklogID         int64
+	BacklogLabel      string
+	BacklogTitle      string
+	BacklogURL        string
+	Actor             string
+	EventType         string
+	PayloadVersion    int
+	EventTypeLabel    string
+	PresentationState string
+	Summary           string
+	Fields            []eventFieldView
+	Comment           string
+	RawJSON           string
+	RawPayload        string
+	OccurredAt        timeView
+	Sequence          int64
+}
+
+type eventFieldView struct {
+	Kind      string
+	Label     string
+	Value     string
+	From      string
+	To        string
+	Href      string
+	FromHref  string
+	ToHref    string
+	Multiline bool
 }
 
 type dependencyView struct {
@@ -135,6 +205,8 @@ type detailView struct {
 	ReverseDependencies []dependencyView
 	Events              []eventView
 	Comments            []eventView
+	EventView           string
+	EventModeURLs       eventModeURLs
 	ShowRawPayload      bool
 	RawPayloadURL       string
 	HideRawPayloadURL   string
@@ -142,9 +214,137 @@ type detailView struct {
 }
 
 type timeView struct {
-	Display string
-	RFC3339 string
-	Date    string
+	Display     string
+	RFC3339     string
+	FallbackUTC string
+	Date        string
+}
+
+type epicsView struct {
+	PageTitle string
+	Search    string
+	HasSearch bool
+	Cards     []epicCardView
+	Page      pageLinksView
+	ReloadURL string
+}
+
+type epicCardView struct {
+	ID              int64
+	DisplayID       string
+	Anchor          string
+	Title           string
+	Description     string
+	HasDescription  bool
+	UpdatedAt       timeView
+	Backlogs        []epicBacklogView
+	HasMoreBacklogs bool
+	AllBacklogsURL  string
+}
+
+type epicBacklogView struct {
+	DisplayID   string
+	Title       string
+	StatusLabel string
+	StatusClass string
+	DetailURL   string
+}
+
+const (
+	epicPageLimit       = 12
+	epicChildFetchLimit = 13
+)
+
+func (s *Server) loadEpicsView(ctx context.Context, query EpicQuery) (epicsView, error) {
+	page, err := s.provider.ListEpics(ctx, query)
+	if err != nil {
+		return epicsView{}, err
+	}
+	cards := make([]epicCardView, 0, len(page.Items))
+	for _, epic := range page.Items {
+		id := epic.ID
+		children, childErr := s.provider.ListBacklogs(ctx, BacklogQuery{
+			PageQuery: PageQuery{Limit: epicChildFetchLimit},
+			EpicID:    &id,
+		})
+		if childErr != nil {
+			return epicsView{}, childErr
+		}
+		items := append([]Backlog(nil), children.Items...)
+		sort.SliceStable(items, func(i, j int) bool {
+			rankI := statusRank(items[i].Status)
+			rankJ := statusRank(items[j].Status)
+			if rankI != rankJ {
+				return rankI < rankJ
+			}
+			return items[i].ID < items[j].ID
+		})
+		hasMore := len(items) > epicPageLimit || children.NextCursor != ""
+		if len(items) > epicPageLimit {
+			items = items[:epicPageLimit]
+		}
+		cards = append(cards, epicCardView{
+			ID:              epic.ID,
+			DisplayID:       fmt.Sprintf("EP-%d", epic.ID),
+			Anchor:          fmt.Sprintf("epic-%d", epic.ID),
+			Title:           epic.Title,
+			Description:     epic.Description,
+			HasDescription:  strings.TrimSpace(epic.Description) != "",
+			UpdatedAt:       makeTimeView(epic.UpdatedAt),
+			Backlogs:        makeEpicBacklogViews(items),
+			HasMoreBacklogs: hasMore,
+			AllBacklogsURL:  fmt.Sprintf("/?view=list&epic=%d", epic.ID),
+		})
+	}
+	return epicsView{
+		PageTitle: "Epics - Agent Backlog",
+		Search:    query.Search,
+		HasSearch: strings.TrimSpace(query.Search) != "",
+		Cards:     cards,
+		Page:      makeEpicsPageLinks(query.Search, query.Cursor, page.NextCursor),
+		ReloadURL: makeEpicsURL(query.Search, query.Cursor),
+	}, nil
+}
+
+func makeEpicBacklogViews(backlogs []Backlog) []epicBacklogView {
+	views := make([]epicBacklogView, 0, len(backlogs))
+	for _, backlog := range backlogs {
+		statusLabel, statusClass := displayStatus(backlog.Status)
+		views = append(views, epicBacklogView{
+			DisplayID:   fmt.Sprintf("BL-%d", backlog.ID),
+			Title:       backlog.Title,
+			StatusLabel: statusLabel,
+			StatusClass: statusClass,
+			DetailURL:   fmt.Sprintf("/backlogs/%d", backlog.ID),
+		})
+	}
+	return views
+}
+
+func makeEpicsPageLinks(search, cursor, nextCursor string) pageLinksView {
+	page := pageLinksView{HasCursor: cursor != ""}
+	if page.HasCursor {
+		page.FirstURL = makeEpicsURL(search, "")
+	}
+	if nextCursor != "" {
+		page.HasNext = true
+		page.NextURL = makeEpicsURL(search, nextCursor)
+	}
+	return page
+}
+
+func makeEpicsURL(search, cursor string) string {
+	values := url.Values{}
+	if search != "" {
+		values.Set("q", search)
+	}
+	if cursor != "" {
+		values.Set("cursor", cursor)
+	}
+	if encoded := values.Encode(); encoded != "" {
+		return "/epics?" + encoded
+	}
+	return "/epics"
 }
 
 func (s *Server) handleIndex(writer http.ResponseWriter, request *http.Request) {
@@ -164,106 +364,107 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 	if err != nil {
 		return indexView{}, err
 	}
-	backlogPage, err := s.provider.ListBacklogs(ctx, BacklogQuery{
-		PageQuery: PageQuery{Limit: maxLimit},
-		EpicID:    filters.EpicID,
-		Assignee:  filters.Assignee,
-		Status:    filters.Status,
-		Search:    filters.Search,
-	})
-	if err != nil {
-		return indexView{}, err
-	}
-	eventPage, err := s.provider.ListEvents(ctx, EventQuery{
-		PageQuery: PageQuery{Limit: maxLimit},
-		EpicID:    filters.EpicID,
-		BacklogID: filters.BacklogID,
-		Actor:     filters.Actor,
-		EventType: filters.EventType,
-		From:      filters.From,
-		To:        filters.To,
-		Search:    filters.Search,
-		Order:     filters.Order,
-	})
-	if err != nil {
-		return indexView{}, err
+	view := indexView{
+		ActiveView:    filters.View,
+		EventView:     filters.EventView,
+		Filters:       makeFilterView(filters),
+		ViewURLs:      makeViewURLs(filters),
+		EventModeURLs: makeEventModeURLs(filters),
+		ReloadURL:     makeQueryURL(filters, ""),
+		HasFilters:    filters.hasFilters(),
+		Epics:         makeEpicOptions(epicPage.Items),
+		Assignees:     []string{},
+		EventTypes:    []string{},
+		Columns:       []columnView{},
+		Backlogs:      []backlogView{},
+		Events:        []eventView{},
+		EventGroups:   []eventGroupView{},
 	}
 
-	backlogs := make([]backlogView, 0, len(backlogPage.Items))
-	for _, backlog := range backlogPage.Items {
-		backlogs = append(backlogs, makeBacklogView(backlog))
-	}
-	sortBacklogsForList(backlogs)
-
-	columns := makeColumns(backlogs)
-	events := makeEventViews(eventPage.Items)
-	groups := makeEventGroups(events, filters.Order)
-
-	epicOptions := make([]optionView, 0, len(epicPage.Items))
-	for _, epic := range epicPage.Items {
-		epicOptions = append(epicOptions, optionView{
-			Value: strconv.FormatInt(epic.ID, 10),
-			Label: fmt.Sprintf("EP-%d — %s", epic.ID, epic.Title),
+	switch filters.View {
+	case "kanban":
+		statuses := dashboardStatuses
+		if filters.Status != "" {
+			statuses = []statusOption{statusOptionFor(filters.Status)}
+		}
+		for _, status := range statuses {
+			page, listErr := s.provider.ListBacklogs(ctx, BacklogQuery{
+				PageQuery: PageQuery{Limit: kanbanPageLimit, Cursor: filters.Kanban[status.Value]},
+				EpicID:    filters.EpicID,
+				Assignee:  filters.Assignee,
+				Status:    status.Value,
+				Search:    filters.Search,
+			})
+			if listErr != nil {
+				return indexView{}, listErr
+			}
+			view.Columns = append(view.Columns, columnView{
+				Status: status.Value,
+				Label:  status.Label,
+				Items:  makeBacklogViews(page.Items),
+				Page:   makeColumnPageLinks(filters, status.Value, page.NextCursor),
+				Anchor: "kanban-" + status.Value,
+			})
+			view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
+		}
+		view.LastUpdated = latestUpdateFromViews(view.Columns)
+	case "list":
+		page, listErr := s.provider.ListBacklogs(ctx, BacklogQuery{
+			PageQuery: PageQuery{Limit: listPageLimit, Cursor: filters.List},
+			EpicID:    filters.EpicID,
+			Assignee:  filters.Assignee,
+			Status:    filters.Status,
+			Search:    filters.Search,
 		})
+		if listErr != nil {
+			return indexView{}, listErr
+		}
+		view.Backlogs = makeBacklogViews(page.Items)
+		sortBacklogsForList(view.Backlogs)
+		view.ListPage = makeListPageLinks(filters, page.NextCursor)
+		view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
+		view.LastUpdated = latestUpdate(page.Items, nil)
+	case "timeline":
+		page, eventErr := s.provider.ListEvents(ctx, EventQuery{
+			PageQuery: PageQuery{Limit: timelinePageLimit, Cursor: filters.Timeline},
+			EpicID:    filters.EpicID,
+			BacklogID: filters.BacklogID,
+			Actor:     filters.Actor,
+			EventType: filters.EventType,
+			From:      filters.From,
+			To:        filters.To,
+			Search:    filters.Search,
+			Order:     filters.Order,
+		})
+		if eventErr != nil {
+			return indexView{}, eventErr
+		}
+		view.Events = makeEventViews(page.Items)
+		view.EventGroups = makeEventGroups(view.Events, filters.Order)
+		view.EventTypes = makeEventTypes(page.Items)
+		view.TimelinePage = makeTimelinePageLinks(filters, page.NextCursor)
+		view.LastUpdated = latestUpdate(nil, page.Items)
 	}
-	sort.SliceStable(epicOptions, func(i, j int) bool { return epicOptions[i].Value < epicOptions[j].Value })
 
-	assignees := make([]string, 0)
-	seenAssignees := make(map[string]struct{})
-	for _, backlog := range backlogPage.Items {
-		if backlog.Assignee == nil || strings.TrimSpace(*backlog.Assignee) == "" {
-			continue
-		}
-		assignee := *backlog.Assignee
-		if _, seen := seenAssignees[assignee]; seen {
-			continue
-		}
-		seenAssignees[assignee] = struct{}{}
-		assignees = append(assignees, assignee)
-	}
-	sort.Strings(assignees)
-
-	eventTypes := make([]string, 0)
-	seenEventTypes := make(map[string]struct{})
-	for _, event := range eventPage.Items {
-		if event.EventType == "" {
-			continue
-		}
-		if _, seen := seenEventTypes[event.EventType]; seen {
-			continue
-		}
-		seenEventTypes[event.EventType] = struct{}{}
-		eventTypes = append(eventTypes, event.EventType)
-	}
-	sort.Strings(eventTypes)
-
-	return indexView{
-		ActiveView:  filters.View,
-		Filters:     makeFilterView(filters),
-		ViewURLs:    makeViewURLs(filters),
-		ReloadURL:   makeQueryURL(filters, ""),
-		HasFilters:  filters.hasFilters(),
-		Epics:       nonNilOptions(epicOptions),
-		Assignees:   assignees,
-		EventTypes:  eventTypes,
-		Columns:     columns,
-		Backlogs:    backlogs,
-		EventGroups: groups,
-		LastUpdated: latestUpdate(backlogPage.Items, eventPage.Items),
-	}, nil
+	return view, nil
 }
 
 func emptyIndexView(filters indexFilters) indexView {
 	return indexView{
-		ActiveView:  filters.View,
-		Filters:     makeFilterView(filters),
-		ViewURLs:    makeViewURLs(filters),
-		ReloadURL:   makeQueryURL(filters, ""),
-		HasFilters:  filters.hasFilters(),
-		Epics:       []optionView{},
-		Columns:     makeColumns(nil),
-		Backlogs:    []backlogView{},
-		EventGroups: []eventGroupView{},
+		ActiveView:    filters.View,
+		EventView:     filters.EventView,
+		Filters:       makeFilterView(filters),
+		ViewURLs:      makeViewURLs(filters),
+		EventModeURLs: makeEventModeURLs(filters),
+		ReloadURL:     makeQueryURL(filters, ""),
+		HasFilters:    filters.hasFilters(),
+		Epics:         []optionView{},
+		Assignees:     []string{},
+		EventTypes:    []string{},
+		Columns:       emptyColumns(filters.Status),
+		Backlogs:      []backlogView{},
+		Events:        []eventView{},
+		EventGroups:   []eventGroupView{},
 	}
 }
 
@@ -279,6 +480,10 @@ func parseIndexFilters(values url.Values) indexFilters {
 		From:      boundedQueryValue(values.Get("from")),
 		To:        boundedQueryValue(values.Get("to")),
 		Order:     values.Get("order"),
+		EventView: parseEventView(values),
+		Kanban:    make(map[string]string, len(dashboardStatuses)),
+		List:      parseCursor(values.Get("list_cursor")),
+		Timeline:  parseCursor(values.Get("timeline_cursor")),
 	}
 	if !isView(filters.View) {
 		filters.View = "kanban"
@@ -300,7 +505,29 @@ func parseIndexFilters(values url.Values) indexFilters {
 	if filters.Order != "asc" && filters.Order != "desc" {
 		filters.Order = "desc"
 	}
+	for _, status := range dashboardStatuses {
+		filters.Kanban[status.Value] = parseCursor(values.Get("kanban_" + status.Value + "_cursor"))
+	}
 	return filters
+}
+
+func parseEventView(values url.Values) string {
+	view := values.Get("event_view")
+	if view == "rich" || view == "json" {
+		return view
+	}
+	if raw := values.Get("raw"); raw == "1" || raw == "true" {
+		return "json"
+	}
+	return "rich"
+}
+
+func parseCursor(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 512 {
+		return value[:512]
+	}
+	return value
 }
 
 func isView(value string) bool {
@@ -332,6 +559,17 @@ func makeViewURLs(filters indexFilters) viewURLs {
 		Kanban:   makeQueryURL(filters, "kanban"),
 		Timeline: makeQueryURL(filters, "timeline"),
 		List:     makeQueryURL(filters, "list"),
+	}
+}
+
+func makeEventModeURLs(filters indexFilters) eventModeURLs {
+	rich := filters
+	rich.EventView = "rich"
+	jsonView := filters
+	jsonView.EventView = "json"
+	return eventModeURLs{
+		Rich: makeQueryURL(rich, ""),
+		JSON: makeQueryURL(jsonView, ""),
 	}
 }
 
@@ -367,6 +605,20 @@ func makeQueryURL(filters indexFilters, view string) string {
 	if filters.Order != "" {
 		values.Set("order", filters.Order)
 	}
+	if filters.EventView != "" {
+		values.Set("event_view", filters.EventView)
+	}
+	for _, status := range dashboardStatuses {
+		if cursor := filters.Kanban[status.Value]; cursor != "" {
+			values.Set("kanban_"+status.Value+"_cursor", cursor)
+		}
+	}
+	if filters.List != "" {
+		values.Set("list_cursor", filters.List)
+	}
+	if filters.Timeline != "" {
+		values.Set("timeline_cursor", filters.Timeline)
+	}
 	if view == "" {
 		view = filters.View
 	}
@@ -377,6 +629,77 @@ func makeQueryURL(filters indexFilters, view string) string {
 		return "/?" + encoded
 	}
 	return "/"
+}
+
+func makeColumnPageLinks(filters indexFilters, status, nextCursor string) pageLinksView {
+	current := filters.Kanban[status]
+	page := pageLinksView{HasCursor: current != ""}
+	if page.HasCursor {
+		first := filters
+		first.Kanban = cloneCursors(filters.Kanban)
+		first.Kanban[status] = ""
+		page.FirstURL = makeQueryURLWithFragment(first, "kanban", statusAnchor(status))
+	}
+	if nextCursor != "" {
+		next := filters
+		next.Kanban = cloneCursors(filters.Kanban)
+		next.Kanban[status] = nextCursor
+		page.HasNext = true
+		page.NextURL = makeQueryURLWithFragment(next, "kanban", statusAnchor(status))
+	}
+	return page
+}
+
+func makeListPageLinks(filters indexFilters, nextCursor string) pageLinksView {
+	page := pageLinksView{HasCursor: filters.List != ""}
+	if page.HasCursor {
+		first := filters
+		first.List = ""
+		page.FirstURL = makeQueryURL(first, "list")
+	}
+	if nextCursor != "" {
+		next := filters
+		next.List = nextCursor
+		page.HasNext = true
+		page.NextURL = makeQueryURL(next, "list")
+	}
+	return page
+}
+
+func makeTimelinePageLinks(filters indexFilters, nextCursor string) pageLinksView {
+	page := pageLinksView{HasCursor: filters.Timeline != ""}
+	if page.HasCursor {
+		first := filters
+		first.Timeline = ""
+		page.FirstURL = makeQueryURL(first, "timeline")
+	}
+	if nextCursor != "" {
+		next := filters
+		next.Timeline = nextCursor
+		page.HasNext = true
+		page.NextURL = makeQueryURL(next, "timeline")
+	}
+	return page
+}
+
+func makeQueryURLWithFragment(filters indexFilters, view, fragment string) string {
+	queryURL := makeQueryURL(filters, view)
+	if fragment == "" {
+		return queryURL
+	}
+	return queryURL + "#" + fragment
+}
+
+func statusAnchor(status string) string {
+	return "kanban-" + status
+}
+
+func cloneCursors(cursors map[string]string) map[string]string {
+	clone := make(map[string]string, len(dashboardStatuses))
+	for _, status := range dashboardStatuses {
+		clone[status.Value] = cursors[status.Value]
+	}
+	return clone
 }
 
 func makeBacklogView(backlog Backlog) backlogView {
@@ -407,6 +730,14 @@ func makeBacklogView(backlog Backlog) backlogView {
 		ClosedAt:          makeOptionalTimeView(backlog.ClosedAt),
 		DetailURL:         fmt.Sprintf("/backlogs/%d", backlog.ID),
 	}
+}
+
+func makeBacklogViews(backlogs []Backlog) []backlogView {
+	views := make([]backlogView, 0, len(backlogs))
+	for _, backlog := range backlogs {
+		views = append(views, makeBacklogView(backlog))
+	}
+	return views
 }
 
 func displayStatus(status string) (string, string) {
@@ -452,11 +783,9 @@ func dependencySummary(backlog Backlog) string {
 }
 
 func makeColumns(backlogs []backlogView) []columnView {
-	columns := []columnView{
-		{Status: "open", Label: "Open", Items: []backlogView{}},
-		{Status: "in_progress", Label: "In Progress", Items: []backlogView{}},
-		{Status: "done", Label: "Done", Items: []backlogView{}},
-		{Status: "cancelled", Label: "Cancelled", Items: []backlogView{}},
+	columns := make([]columnView, 0, len(dashboardStatuses))
+	for _, status := range dashboardStatuses {
+		columns = append(columns, columnView{Status: status.Value, Label: status.Label, Items: []backlogView{}, Anchor: statusAnchor(status.Value)})
 	}
 	for _, backlog := range backlogs {
 		for index := range columns {
@@ -472,6 +801,77 @@ func makeColumns(backlogs []backlogView) []columnView {
 		})
 	}
 	return columns
+}
+
+func emptyColumns(status string) []columnView {
+	if status != "" {
+		option := statusOptionFor(status)
+		return []columnView{{Status: option.Value, Label: option.Label, Items: []backlogView{}, Anchor: statusAnchor(option.Value)}}
+	}
+	return makeColumns(nil)
+}
+
+func latestUpdateFromViews(columns []columnView) timeView {
+	backlogs := make([]Backlog, 0)
+	for _, column := range columns {
+		for _, item := range column.Items {
+			backlogs = append(backlogs, Backlog{UpdatedAt: item.UpdatedAt.RFC3339})
+		}
+	}
+	return latestUpdate(backlogs, nil)
+}
+
+func makeEpicOptions(epics []Epic) []optionView {
+	options := make([]optionView, 0, len(epics))
+	for _, epic := range epics {
+		options = append(options, optionView{
+			Value: strconv.FormatInt(epic.ID, 10),
+			Label: fmt.Sprintf("EP-%d — %s", epic.ID, epic.Title),
+		})
+	}
+	sort.SliceStable(options, func(i, j int) bool {
+		left, _ := strconv.ParseInt(options[i].Value, 10, 64)
+		right, _ := strconv.ParseInt(options[j].Value, 10, 64)
+		return left < right
+	})
+	return options
+}
+
+func appendUniqueAssignees(current []string, backlogs []Backlog) []string {
+	seen := make(map[string]struct{}, len(current))
+	for _, value := range current {
+		seen[value] = struct{}{}
+	}
+	for _, backlog := range backlogs {
+		if backlog.Assignee == nil || strings.TrimSpace(*backlog.Assignee) == "" {
+			continue
+		}
+		assignee := *backlog.Assignee
+		if _, exists := seen[assignee]; exists {
+			continue
+		}
+		seen[assignee] = struct{}{}
+		current = append(current, assignee)
+	}
+	sort.Strings(current)
+	return current
+}
+
+func makeEventTypes(events []Event) []string {
+	seen := make(map[string]struct{}, len(events))
+	types := make([]string, 0, len(events))
+	for _, event := range events {
+		if event.EventType == "" {
+			continue
+		}
+		if _, exists := seen[event.EventType]; exists {
+			continue
+		}
+		seen[event.EventType] = struct{}{}
+		types = append(types, event.EventType)
+	}
+	sort.Strings(types)
+	return types
 }
 
 func sortBacklogsForList(backlogs []backlogView) {
@@ -514,44 +914,234 @@ func makeEventViews(events []Event) []eventView {
 }
 
 func makeEventView(event Event) eventView {
-	summary := strings.TrimSpace(event.PayloadSummary)
-	if summary == "" {
-		summary = eventSummary(event.Payload, event.Comment)
+	presentation := presentEvent(event)
+	comment := event.Comment
+	if comment == "" {
+		for _, field := range presentation.Fields {
+			if field.Label == "Comment" {
+				comment = field.Value
+				break
+			}
+		}
 	}
 	return eventView{
-		ID:           event.ID,
-		BacklogID:    event.BacklogID,
-		BacklogLabel: fmt.Sprintf("BL-%d", event.BacklogID),
-		BacklogTitle: event.BacklogTitle,
-		BacklogURL:   fmt.Sprintf("/backlogs/%d", event.BacklogID),
-		Actor:        event.Actor,
-		EventType:    event.EventType,
-		Summary:      summary,
-		Comment:      event.Comment,
-		RawPayload:   event.Payload,
-		OccurredAt:   makeTimeView(event.OccurredAt),
-		Sequence:     event.Sequence,
+		ID:                event.ID,
+		BacklogID:         event.BacklogID,
+		BacklogLabel:      fmt.Sprintf("BL-%d", event.BacklogID),
+		BacklogTitle:      event.BacklogTitle,
+		BacklogURL:        fmt.Sprintf("/backlogs/%d", event.BacklogID),
+		Actor:             event.Actor,
+		EventType:         event.EventType,
+		PayloadVersion:    event.PayloadVersion,
+		EventTypeLabel:    presentation.Label,
+		PresentationState: presentation.State,
+		Summary:           presentation.Summary,
+		Fields:            makeEventFieldViews(presentation.Fields),
+		Comment:           comment,
+		RawJSON:           prettyRawJSON(event.Payload),
+		RawPayload:        string(event.Payload),
+		OccurredAt:        makeTimeView(event.OccurredAt),
+		Sequence:          event.Sequence,
 	}
 }
 
-func eventSummary(payload, comment string) string {
-	if strings.TrimSpace(comment) != "" {
-		return strings.TrimSpace(comment)
-	}
-	payload = strings.TrimSpace(payload)
-	if payload == "" {
-		return "No payload"
-	}
-	var decoded any
-	if json.Unmarshal([]byte(payload), &decoded) == nil {
-		if compact, err := json.Marshal(decoded); err == nil {
-			payload = string(compact)
+func normalizeEvents(events []Event) []Event {
+	items := make([]Event, 0, len(events))
+	for _, event := range events {
+		event.Presentation = presentEvent(event)
+		event.PayloadSummary = event.Presentation.Summary
+		if event.Comment == "" {
+			for _, field := range event.Presentation.Fields {
+				if field.Label == "Comment" {
+					event.Comment = field.Value
+					break
+				}
+			}
 		}
+		event.OccurredAt = normalizeTimestamp(event.OccurredAt)
+		items = append(items, event)
 	}
-	if len(payload) > 240 {
-		return payload[:240] + "…"
+	return items
+}
+
+func normalizeEpics(epics []Epic) []Epic {
+	items := make([]Epic, 0, len(epics))
+	for _, epic := range epics {
+		epic.CreatedAt = normalizeTimestamp(epic.CreatedAt)
+		epic.UpdatedAt = normalizeTimestamp(epic.UpdatedAt)
+		items = append(items, epic)
 	}
-	return payload
+	return items
+}
+
+func normalizeBacklogs(backlogs []Backlog) []Backlog {
+	items := make([]Backlog, 0, len(backlogs))
+	for _, backlog := range backlogs {
+		items = append(items, normalizeBacklog(backlog))
+	}
+	return items
+}
+
+func normalizeBacklog(backlog Backlog) Backlog {
+	backlog.CreatedAt = normalizeTimestamp(backlog.CreatedAt)
+	backlog.UpdatedAt = normalizeTimestamp(backlog.UpdatedAt)
+	if backlog.ClosedAt != nil {
+		value := normalizeTimestamp(*backlog.ClosedAt)
+		backlog.ClosedAt = &value
+	}
+	return backlog
+}
+
+func presentEvent(event Event) EventPresentation {
+	label := eventTypeLabel(event.EventType)
+	if !isKnownEventType(event.EventType) || event.PayloadVersion != 1 {
+		return EventPresentation{State: "unknown", Label: label, Summary: "This event type or payload version is not supported.", Fields: []EventField{}}
+	}
+	decoded, err := domain.DecodePayload(domain.EventType(event.EventType), event.PayloadVersion, []byte(event.Payload))
+	if err != nil {
+		return EventPresentation{State: "invalid", Label: label, Summary: "The known event payload is invalid.", Fields: []EventField{}}
+	}
+	presentation := EventPresentation{State: "known", Label: label, Fields: []EventField{}}
+	switch value := decoded.(type) {
+	case domain.CreatedV1:
+		statusLabel, _ := displayStatus(string(value.Status))
+		presentation.Summary = "Created in " + statusLabel
+		presentation.Fields = append(presentation.Fields,
+			EventField{Kind: "link", Label: "Epic", Value: fmt.Sprintf("EP-%d", value.EpicID), Href: fmt.Sprintf("/epics#epic-%d", value.EpicID)},
+			EventField{Kind: "value", Label: "Title", Value: value.Title},
+			EventField{Kind: "value", Label: "Description", Value: value.Description, Multiline: true},
+			EventField{Kind: "value", Label: "Status", Value: statusLabel},
+			EventField{Kind: "value", Label: "Assignee", Value: optionalAssignee(value.Assignee)},
+		)
+	case domain.StatusChangedV1:
+		fromLabel, _ := displayStatus(string(value.From))
+		toLabel, _ := displayStatus(string(value.To))
+		presentation.Summary = fmt.Sprintf("%s → %s", fromLabel, toLabel)
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Status", From: fromLabel, To: toLabel})
+		if value.Reason != nil {
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Reason", Value: *value.Reason, Multiline: true})
+		}
+	case domain.AssignedV1:
+		from := optionalAssignee(value.From)
+		to := optionalAssignee(value.To)
+		presentation.Summary = fmt.Sprintf("Assignee changed from %s to %s", from, to)
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Assignee", From: from, To: to})
+	case domain.EpicChangedV1:
+		from := fmt.Sprintf("EP-%d", value.From)
+		to := fmt.Sprintf("EP-%d", value.To)
+		presentation.Summary = fmt.Sprintf("Epic changed from %s to %s", from, to)
+		presentation.Fields = append(presentation.Fields, EventField{
+			Kind: "change", Label: "Epic", From: from, To: to,
+			FromHref: fmt.Sprintf("/epics#epic-%d", value.From), ToHref: fmt.Sprintf("/epics#epic-%d", value.To),
+		})
+	case domain.MetadataChangedV1:
+		presentation.Summary = "Metadata changed"
+		if value.Changes.Title != nil {
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Title", From: value.Changes.Title.From, To: value.Changes.Title.To})
+		}
+		if value.Changes.Description != nil {
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Description", From: value.Changes.Description.From, To: value.Changes.Description.To, Multiline: true})
+		}
+	case domain.DependencyV1:
+		label := fmt.Sprintf("BL-%d", value.DependsOnID)
+		verb := "Added"
+		if event.EventType == string(domain.EventDependencyRemoved) {
+			verb = "Removed"
+		}
+		presentation.Summary = fmt.Sprintf("%s dependency %s", verb, label)
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "link", Label: "Dependency", Value: label, Href: fmt.Sprintf("/backlogs/%d", value.DependsOnID)})
+	case domain.CommentedV1:
+		presentation.Summary = "Comment added"
+		if value.Kind != nil {
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Kind", Value: commentKindLabel(*value.Kind)})
+		}
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Comment", Value: value.Body, Multiline: true})
+	}
+	return presentation
+}
+
+// PresentEvent returns the fixed-schema presentation used by the JSON API and
+// HTML rich view. It never includes the raw payload in the summary.
+func PresentEvent(event Event) EventPresentation {
+	return presentEvent(event)
+}
+
+func makeEventFieldViews(fields []EventField) []eventFieldView {
+	views := make([]eventFieldView, 0, len(fields))
+	for _, field := range fields {
+		views = append(views, eventFieldView{
+			Kind: field.Kind, Label: field.Label, Value: field.Value, From: field.From, To: field.To,
+			Href: field.Href, FromHref: field.FromHref, ToHref: field.ToHref, Multiline: field.Multiline,
+		})
+	}
+	return views
+}
+
+func prettyRawJSON(payload string) string {
+	var decoded any
+	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
+		return payload
+	}
+	pretty, err := json.MarshalIndent(decoded, "", "  ")
+	if err != nil {
+		return payload
+	}
+	return string(pretty)
+}
+
+func isKnownEventType(eventType string) bool {
+	switch domain.EventType(eventType) {
+	case domain.EventCreated, domain.EventStatusChanged, domain.EventAssigned, domain.EventEpicChanged,
+		domain.EventMetadataChanged, domain.EventDependencyAdded, domain.EventDependencyRemoved, domain.EventCommented:
+		return true
+	default:
+		return false
+	}
+}
+
+func eventTypeLabel(eventType string) string {
+	switch domain.EventType(eventType) {
+	case domain.EventCreated:
+		return "Backlog created"
+	case domain.EventStatusChanged:
+		return "Status changed"
+	case domain.EventAssigned:
+		return "Assignee changed"
+	case domain.EventEpicChanged:
+		return "Epic changed"
+	case domain.EventMetadataChanged:
+		return "Metadata changed"
+	case domain.EventDependencyAdded:
+		return "Dependency added"
+	case domain.EventDependencyRemoved:
+		return "Dependency removed"
+	case domain.EventCommented:
+		return "Comment added"
+	default:
+		return "Unknown event"
+	}
+}
+
+func optionalAssignee(value *string) string {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return "Unassigned"
+	}
+	return *value
+}
+
+func commentKindLabel(kind domain.CommentKind) string {
+	switch kind {
+	case domain.CommentKindNote:
+		return "Note"
+	case domain.CommentKindProgress:
+		return "Progress"
+	case domain.CommentKindDecision:
+		return "Decision"
+	case domain.CommentKindWarning:
+		return "Warning"
+	default:
+		return "Unknown kind"
+	}
 }
 
 func makeEventGroups(events []eventView, order string) []eventGroupView {
@@ -590,7 +1180,7 @@ func eventBefore(left, right eventView) bool {
 	return left.ID < right.ID
 }
 
-func makeDetailView(detail BacklogDetail, showRaw bool) detailView {
+func makeDetailView(detail BacklogDetail, selectedEventView string) detailView {
 	backlog := makeBacklogView(detail.Backlog)
 	dependencies := makeDependencyViews(detail.Dependencies)
 	reverseDependencies := makeDependencyViews(detail.ReverseDependencies)
@@ -602,7 +1192,11 @@ func makeDetailView(detail BacklogDetail, showRaw bool) detailView {
 			comments = append(comments, event)
 		}
 	}
-	rawURL := fmt.Sprintf("/backlogs/%d?raw=1", detail.ID)
+	if selectedEventView != "json" {
+		selectedEventView = "rich"
+	}
+	richURL := fmt.Sprintf("/backlogs/%d?event_view=rich", detail.ID)
+	jsonURL := fmt.Sprintf("/backlogs/%d?event_view=json", detail.ID)
 	return detailView{
 		PageTitle:           fmt.Sprintf("%s - Agent Backlog", backlog.DisplayID),
 		BackURL:             "/",
@@ -611,9 +1205,11 @@ func makeDetailView(detail BacklogDetail, showRaw bool) detailView {
 		ReverseDependencies: reverseDependencies,
 		Events:              events,
 		Comments:            comments,
-		ShowRawPayload:      showRaw,
-		RawPayloadURL:       rawURL,
-		HideRawPayloadURL:   backlog.DetailURL,
+		EventView:           selectedEventView,
+		EventModeURLs:       eventModeURLs{Rich: richURL, JSON: jsonURL},
+		ShowRawPayload:      selectedEventView == "json",
+		RawPayloadURL:       jsonURL,
+		HideRawPayloadURL:   richURL,
 		CLICommand:          fmt.Sprintf("backlog show %s", backlog.DisplayID),
 	}
 }
@@ -640,16 +1236,19 @@ func makeDependencyViews(dependencies []Dependency) []dependencyView {
 func makeTimeView(value string) timeView {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return timeView{Display: "Unknown time"}
+		return timeView{Display: "Unknown time", FallbackUTC: "Unknown time"}
 	}
 	parsed, ok := parseTime(value)
 	if !ok {
-		return timeView{Display: value}
+		return timeView{Display: "Unknown time", FallbackUTC: "Unknown time"}
 	}
+	parsed = parsed.UTC()
+	fallback := parsed.Format("2006-01-02 15:04:05 UTC")
 	return timeView{
-		Display: parsed.UTC().Format("2006-01-02 15:04:05Z"),
-		RFC3339: parsed.Format(time.RFC3339Nano),
-		Date:    parsed.UTC().Format("2006-01-02"),
+		Display:     fallback,
+		RFC3339:     parsed.Format(time.RFC3339Nano),
+		FallbackUTC: fallback,
+		Date:        parsed.Format("2006-01-02"),
 	}
 }
 
@@ -666,6 +1265,14 @@ func parseTime(value string) (time.Time, bool) {
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, value)
 	return parsed, err == nil
+}
+
+func normalizeTimestamp(value string) string {
+	parsed, ok := parseTime(strings.TrimSpace(value))
+	if !ok {
+		return value
+	}
+	return parsed.UTC().Format(time.RFC3339Nano)
 }
 
 func latestUpdate(backlogs []Backlog, events []Event) timeView {
