@@ -223,11 +223,25 @@ func TestBackupCleanupPreservesConcurrentlyCreatedSidecar(t *testing.T) {
 	if err := closeBackupReservations(reservations); err != nil {
 		t.Fatal(err)
 	}
+	const sentinel = "created by another process"
+	// Allocate the replacement while the reserved file still exists so the
+	// filesystem cannot reuse its identity after the reservation is removed.
+	replacement, err := os.CreateTemp(root, "backup-sidecar-replacement-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacementPath := replacement.Name()
+	if _, err := replacement.WriteString(sentinel); err != nil {
+		_ = replacement.Close()
+		t.Fatal(err)
+	}
+	if err := replacement.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(sidecarPath); err != nil {
 		t.Fatal(err)
 	}
-	const sentinel = "created by another process"
-	if err := os.WriteFile(sidecarPath, []byte(sentinel), 0o600); err != nil {
+	if err := os.Rename(replacementPath, sidecarPath); err != nil {
 		t.Fatal(err)
 	}
 
