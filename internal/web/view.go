@@ -1069,10 +1069,7 @@ func PresentEvent(event Event) EventPresentation {
 func makeEventFieldViews(fields []EventField) []eventFieldView {
 	views := make([]eventFieldView, 0, len(fields))
 	for _, field := range fields {
-		views = append(views, eventFieldView{
-			Kind: field.Kind, Label: field.Label, Value: field.Value, From: field.From, To: field.To,
-			Href: field.Href, FromHref: field.FromHref, ToHref: field.ToHref, Multiline: field.Multiline,
-		})
+		views = append(views, eventFieldView(field))
 	}
 	return views
 }
@@ -1294,11 +1291,4 @@ func latestUpdate(backlogs []Backlog, events []Event) timeView {
 		return timeView{Display: "Unknown time"}
 	}
 	return makeTimeView(raw)
-}
-
-func nonNilOptions(items []optionView) []optionView {
-	if items == nil {
-		return []optionView{}
-	}
-	return items
 }

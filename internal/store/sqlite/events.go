@@ -124,11 +124,9 @@ func scanEvents(rows *sql.Rows) ([]domain.Event, error) {
 			return nil, fmt.Errorf("scan event: %w", err)
 		}
 		event.EventType = domain.EventType(eventType)
-		if event.PayloadVersion == 1 {
-			if err := domain.ValidatePayload(event.EventType, event.PayloadVersion, []byte(payload)); err != nil {
-				return nil, fmt.Errorf("validate event %d payload: %w", event.ID, err)
-			}
-		}
+		// Persisted events may be unknown to this binary or have an invalid
+		// payload. Keep the envelope and raw payload intact so the web layer can
+		// classify the event without aborting the complete collection read.
 		parsed, err := parseTimestamp("event occurred_at", occurredAt)
 		if err != nil {
 			return nil, err
