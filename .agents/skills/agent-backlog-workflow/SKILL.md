@@ -9,6 +9,13 @@ description: "Coordinate repository work through ./bin/backlog, including bounde
 
 `actor` は一時的なプロセス名ではなく、役割に結び付いた安定実行者識別子である。通常は `tech-lead`、`dev-1`、`dev-2`、`dev-3`、`qa` を同じ役割の継続作業で再利用する。
 
+## 言語規約
+
+- バックログの人間向け文章は日本語に固定する。エピックとバックログのタイトル、説明、コメント、進捗、判断、警告、引き継ぎの要約・質問・推奨事項を対象とする。
+- `EP-<id>`、`BL-<id>`、`actor`、状態、イベント種別、CLIコマンドとオプション、ファイルパス、ハッシュ、URL、コード、製品名・ライブラリ名、引用する外部の固有表現やエラーメッセージは、正規表記として英語を許可する。
+- `epic create`、`create`、`update`、`comment` などで人間向け文章を入力する前に、日本語で記述する。英語の説明文を日本語の文章へ混在させず、必要な英語は識別子やコードとして文中に限定する。
+- 既存イベントの履歴は翻訳・書換えしない。現在のタイトルや説明を直す場合だけ、明示的な更新として日本語へ正規化する。自動翻訳、言語列、言語指定オプション、別言語へのフォールバックは追加しない。
+
 ## 連携契約
 
 - 統括役は依頼を記録し、優先順位と最終判断を所有し、対等な担当者への割り当てと統合を調整する。
@@ -126,20 +133,20 @@ DB="$WORK/backlog.db"
 
 ```bash
 ./bin/backlog --actor root --json epic create \
-  --title "CLI self-documentation" \
-  --short-description "Expose implemented CLI behavior through help"
+  --title "CLIの自己文書化" \
+  --short-description "実装済みのCLI動作をヘルプで提示する"
 
 ./bin/backlog --actor root --json create --epic EP-1 \
-  --title "Specify human-readable help" \
-  --description "Owner: tech-lead. Define the CLI help contract and acceptance conditions."
+  --title "人間向けヘルプの仕様化" \
+  --description "担当: tech-lead。CLIヘルプの契約と受入条件を定義する。"
 
 ./bin/backlog --actor root --json create --epic EP-1 \
-  --title "Implement human-readable help" \
-  --description "Owner: dev. Implement the approved help contract and developer tests."
+  --title "人間向けヘルプの実装" \
+  --description "担当: dev-1。承認済みのヘルプ契約と開発者テストを実装する。"
 
 ./bin/backlog --actor root --json create --epic EP-1 \
-  --title "Verify human-readable help" \
-  --description "Owner: QA. Run independent acceptance checks and record evidence."
+  --title "人間向けヘルプの受入確認" \
+  --description "担当: qa。独立した受入確認を実行し、証拠を記録する。"
 ```
 
 統括役は対等な担当者の作業を割り当てて起動する。起動された所有者が自分で項目を開始し、所有権をライフサイクルのイベントから確認できるようにする。
@@ -164,8 +171,8 @@ DB="$WORK/backlog.db"
 
 ```bash
 ./bin/backlog --actor qa --json create --epic EP-1 \
-  --title "Cover unknown help topic" \
-  --description "Evidence: unknown topics are untested. Impact: exit-code regressions may pass unnoticed. Recommended: add an acceptance case."
+  --title "未知のヘルプトピックを検証" \
+  --description "根拠: 未知のトピックが未検証である。影響: 終了値の回帰を見逃す可能性がある。推奨: 受入ケースを追加する。"
 ```
 
 発見した作業に合うエピックがない場合、対等な担当者はエピックを作成し、両方の識別子を報告できる。自律起票で得る権限は作業の記録だけであり、実行の可否と時期は引き続き統括役が決める。
@@ -173,7 +180,7 @@ DB="$WORK/backlog.db"
 発見が現在の割り当てに関係する場合は、新しい識別子を現在の項目へコメントする。
 
 ```bash
-./bin/backlog --actor qa --json comment BL-1 "Filed follow-up BL-2 for the uncovered error path"
+./bin/backlog --actor qa --json comment BL-1 "未確認のエラー経路について、後続作業BL-2を起票した"
 ```
 
 ## 割り当て済み作業のライフサイクル
@@ -182,7 +189,7 @@ DB="$WORK/backlog.db"
 
 ```bash
 ./bin/backlog --actor dev-1 --json start BL-1
-./bin/backlog --actor dev-1 --json comment BL-1 "Implemented assigned artifacts; running validation"
+./bin/backlog --actor dev-1 --json comment BL-1 "担当成果物を実装し、検証を実行している"
 ./bin/backlog --actor dev-1 --json complete BL-1
 ```
 
