@@ -10,7 +10,7 @@ CLIで管理しているエピックとバックログを、人間がエピッ�
 
 ```bash
 backlog serve
-backlog serve --addr 127.0.0.1:4783 --open
+backlog serve --addr 127.0.0.1:4783
 ```
 
 既定URLは`http://127.0.0.1:4783`とする。
@@ -163,18 +163,19 @@ v1では内部JSON APIを提供しない。HTMLの`GET`と`HEAD`だけを画面�
 
 ### 7.1 既知スキーマの専用表示
 
-既知の`v1`イベントは[イベントスキーマ](05-event-schema.md)の型で検証し、次の固定順で表示項目を作る。
+既知のイベントは[イベントスキーマ](05-event-schema.md)の種類とペイロード版の組で検証し、次の固定順で表示項目を作る。
 
 | イベント | 表示名 | 要約と項目 |
 |---|---|---|
 | `created` | `Backlog created` | 要約は`Created in Open`。`Epic`を`/epics#epic-<id>`へのリンク、`Title`、改行保持の`Description`、`Status`、`Assignee` |
-| `status_changed` | `Status changed` | `Status`を`from`から`to`への変更として表示し、任意の`Reason`を改行保持で追加 |
+| `status_changed` | `Status changed` | `Status`を`from`から`to`への変更として表示し、`v2`では`Start HEAD`、指定時は`Reason`を追加 |
 | `assigned` | `Assignee changed` | `Assignee`を`from`から`to`への変更として表示。`null`は`Unassigned` |
 | `epic_changed` | `Epic changed` | `Epic`を`EP-<from>`から`EP-<to>`への変更として表示し、両方を`/epics`の該当カードへリンクできる表示値にする |
 | `metadata_changed` | `Metadata changed` | `Title`、`Description`の順で、存在する変更だけを変更前と変更後で表示。説明は改行保持 |
 | `dependency_added` | `Dependency added` | `Dependency`を`/backlogs/<depends_on_id>`へのリンクとして表示 |
 | `dependency_removed` | `Dependency removed` | `Dependency`を`/backlogs/<depends_on_id>`へのリンクとして表示 |
 | `commented` | `Comment added` | 任意の`Kind`と、改行保持の`Comment`を表示 |
+| `completion_evidence_recorded` | `Completion evidence recorded` | `commit`では`Commit`、`none`では`Reason`、置換時は`Supersedes`を表示 |
 
 状態、利用可能性、コメント種別は機械値をそのまま主要ラベルにせず、一箇所の表示対応表から人間向け表記へ変換する。監査に必要な機械値は、イベント種別とペイロード版として補助表示してよい。未信頼文字列からHTML断片、クラス名、URLを作らない。
 
@@ -281,7 +282,7 @@ v1では内部JSON APIを提供しない。HTMLの`GET`と`HEAD`だけを画面�
 2. HTMLの`datetime`は協定世界時の正規値を持ち、JavaScript有効時は全画面の可視日時とタイムライン日付グループがブラウザー現地時刻になる。JavaScript無効時は`UTC`を明記する。
 3. 41件以上の`done`を含むデータで、カンバン列は40件単位の続きリンクを持ち、デスクトップでは列内縦スクロール、小画面では縦積みになり、ページ全体へ横あふれを起こさない。
 4. カンバン、一覧、タイムラインは選択中の表示だけをページ表示モデルへ変換し、初回HTMLと文書オブジェクトモデルへ全イベントまたは全完了バックログを無制限に含めない。
-5. 既知8種の`v1`イベントが専用ラベルと固定項目で表示され、既定の`rich`表示へ生JSON文字列が要約として現れない。
+5. 既知9種のイベントと`status_changed v2`が専用ラベルと固定項目で表示され、既定の`rich`表示へ生JSON文字列が要約として現れない。
 6. `event_view=json`ではペイロードが二空白字下げで整形され、JavaScript有効時は固定クラスで構文強調される。`</script>`、引用符、HTML断片を含む値が実行されない。
 7. 未知のイベント種別、未知のペイロード版、既知スキーマ不適合の各一件でページ全体が壊れず、理由と生ペイロードを安全に確認できる。
 8. 一覧は5列だけを表示し、版と依存関係数を含めず、短いラベルが途中改行せず、長い題名だけが安全に折り返される。

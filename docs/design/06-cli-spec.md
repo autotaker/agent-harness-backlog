@@ -35,13 +35,19 @@ reopen
 dependency add
 dependency remove
 dependency list
+evidence add
+evidence none
+evidence replace
+evidence list
 comment
 events
+backup
+doctor
 query
 serve
 ```
 
-段階6の契約を定めた`backup`と`doctor`、および`dependency graph`、`--description-file`、`comment --file`、`query --timeout`、`query --no-truncate`、`serve --open`は未実装である。実装、試験、本書を同じ変更で更新するまで、ルートヘルプへ表示せず、ヘルプ対象のコマンド経路としても解決しない。公開の`migrate`は段階6から延期しており、公開コマンドとして登録しない。
+`dependency graph`、`--description-file`、`comment --file`、`query --timeout`、`query --no-truncate`、`serve --open`は未実装である。実装、試験、本書を同じ変更で更新するまで、ルートヘルプへ表示せず、ヘルプ対象のコマンド経路としても解決しない。公開の`migrate`は段階6から延期しており、公開コマンドとして登録しない。
 
 ## 2. 全体オプションと共通規則
 
@@ -63,7 +69,7 @@ serve
 |---|---|
 | `help` とヘルプ別名 | 人間向けプレーンテキストだけ |
 | `version` | 既定のプレーンテキスト、またはコマンド固有の `--json` |
-| `init`、エピック、型付きバックログ操作、依存関係、コメント、イベント | `table`、`json` |
+| `init`、エピック、型付きバックログ操作、依存関係、完了証跡、コメント、イベント | `table`、`json` |
 | `backup`、`doctor` | `table`、`json` |
 | `query` | `table`、`json`、`jsonl`、`csv` |
 | `serve` | 整形対象となる成功データなし |
@@ -143,7 +149,7 @@ backlog epic create -h
 
 `backlog help help` はヘルプ自身の呼び出し形式を説明する。仮想のルートコマンド経路は設けない。`backlog epic delete --help` は `epic` ヘルプへ後退せず、未知のコマンド経路として失敗する。
 
-ヘルプ対象として登録するコマンド経路はルート、`help`、`version`、`init`、`epic` とその4子、`create`、`show`、`list`、`update`、`assign`、`unassign`、5つのライフサイクル操作、`dependency` とその3子、`comment`、`events`、`query`、`serve` とする。
+ヘルプ対象として登録するコマンド経路はルート、`help`、`version`、`init`、`epic`とその4子、`create`、`show`、`list`、`update`、`assign`、`unassign`、5つのライフサイクル操作、`dependency`とその3子、`evidence`とその4子、`comment`、`events`、`backup`、`doctor`、`query`、`serve`とする。
 
 ### 3.3 ルートヘルプ
 
@@ -178,8 +184,15 @@ Dependencies:
   dependency remove
   dependency list
 History:
+  evidence add
+  evidence none
+  evidence replace
+  evidence list
   comment
   events
+Operations:
+  backup
+  doctor
 Read-only access:
   query
   serve
@@ -263,10 +276,10 @@ backlog [--db <path>] init [--root <dir>]
 - `version` はデータベースを使わない。既定では版文字列、`--json` では `version`、`commit`、`build_time` を持つJSON文書を返す。位置引数を受け付けない。
 - `init --root <dir>` の既定はカレントディレクトリである。`--db` があれば作成先を上書きする。
 - `init` は既存の正しいデータベースを削除せず、表形式ではパス、JSONでは `db` と `initialized` を返す。
-- `backup`と`doctor`は段階6の実装、試験、ヘルプ登録が同じ変更で完了するまで表示しない。
+- `backup`と`doctor`は実装、試験、ヘルプ登録が完了しており、運用コマンドとして表示する。
 - 公開の`migrate`は延期し、段階6完了後も表示しない。前進マイグレーションは`init`を明示的に実行したときだけ、その内部処理として行う。
 
-### 4.1 段階6の運用コマンド
+### 4.1 運用コマンド
 
 ```bash
 backlog backup --output <path>
@@ -275,7 +288,7 @@ backlog doctor
 
 両コマンドは第2.1節の規則で既存データベースを解決するが、見つからないパスを作成しない。イベントを生成せず、実行者を必要としない。
 
-実装時は第3.3節のルートヘルプで`History`の後、`Read-only access`の前へ次を追加し、両経路を第3.7節の登録簿へ実行処理と同時に登録する。
+第3.3節のルートヘルプで`History`の後、`Read-only access`の前へ次を表示し、両経路を第3.7節の登録簿へ実行処理とともに登録する。
 
 ```text
 Operations:
@@ -333,7 +346,7 @@ JSONは次の固定スキーマ`1`を使う。`status`は全体で`pass`、`fail
 
 全検査が`pass`なら全体も`pass`で終了値`0`とする。一件以上が`fail`なら全体を`fail`、`fail`がなく一件以上が`unknown`なら全体を`unknown`とし、どちらも終了値`8`とする。前提検査の`fail`により後続が`skipped`になった場合も全体は`fail`である。不明なイベント種別またはペイロード版は破損と断定せず`unknown`へ数え、生ペイロードを解釈しない。
 
-検査を完了して`fail`または`unknown`を返す場合は、終了値が`8`でも結果を`stdout`へ出し、通常は`stderr`を空にする。これは第13節のエラー出力規則に対する`doctor`固有の例外であり、検査結果そのものを機械可読に保つためである。入力データベースがない場合は結果を出さず終了値`3`、権限、入出力、ロックなどにより判定を作れない実行失敗は結果を出さず終了値`6`とする。SQLiteが破損またはデータベースでないと判定した既存ファイルは`sqlite_integrity`を`fail`、前提を満たせない後続検査を`skipped`とする結果を返し、終了値`8`とする。`--quiet`は診断結果を抑制しない。
+検査を完了して`fail`または`unknown`を返す場合は、終了値が`8`でも結果を`stdout`へ出し、通常は`stderr`を空にする。これは第14節のエラー出力規則に対する`doctor`固有の例外であり、検査結果そのものを機械可読に保つためである。入力データベースがない場合は結果を出さず終了値`3`、権限、入出力、ロックなどにより判定を作れない実行失敗は結果を出さず終了値`6`とする。SQLiteが破損またはデータベースでないと判定した既存ファイルは`sqlite_integrity`を`fail`、前提を満たせない後続検査を`skipped`とする結果を返し、終了値`8`とする。`--quiet`は診断結果を抑制しない。
 
 ## 5. エピック
 
@@ -409,13 +422,15 @@ backlog reopen <backlog-id> [--reason <text>] [--actor <name>] [--if-version <n>
 
 | 操作 | 前状態 | 後状態 | 条件 |
 |---|---|---|---|
-| `start` | `open` | `in_progress` | 依存先がすべて `done`。担当者があれば実行者と一致 |
+| `start` | `open` | `in_progress` | 依存先がすべて`done`。担当者があれば実行者と一致。Gitの完全な`HEAD`を解決可能 |
 | `release` | `in_progress` | `open` | `--unassign` のときだけ担当解除 |
-| `complete` | `in_progress` | `done` | `closed_at` を設定 |
+| `complete` | `in_progress` | `done` | 現在の作業周期に有効な完了証跡がある。`closed_at`を設定 |
 | `cancel` | `open` または `in_progress` | `cancelled` | `closed_at` を設定 |
 | `reopen` | `done` または `cancelled` | `open` | `closed_at` を消去 |
 
-`start` で未割り当てなら `assigned`、`status_changed` の順に追加する。`release --unassign` は `status_changed` の後に `assigned` を追加する。`--reason` は `release`、`complete`、`cancel`、`reopen` だけ、`--unassign` は `release` だけで受け付ける。
+`start`で未割り当てなら`assigned`、`status_changed`の順に追加する。`start`の`status_changed v2`は作業周期開始時の完全な`HEAD`を`start_head`へ記録する。Gitリポジトリ、`HEAD`、コミットを解決できなければ状態を変更せず終了値`6`とする。`release --unassign`は`status_changed`の後に`assigned`を追加する。`--reason`は`release`、`complete`、`cancel`、`reopen`だけ、`--unassign`は`release`だけで受け付ける。
+
+`complete`は今回の作業周期の有効な`commit`証跡、または正確に一件の`none`証跡を要求する。証跡なし、種別の混在、到達不能なコミット、汚れた作業木または`HEAD != start_head`の`none`では状態を変えず終了値`5`とする。詳細は[タスク単位のコミット証跡](14-task-commit-evidence.md)に従う。
 
 ## 9. 依存関係
 
@@ -432,7 +447,29 @@ backlog dependency list <backlog-id>
 - `list` は依存先の状態と充足状態を含め、依存先識別子の昇順で返す。
 - `dependency graph` は表示しない。
 
-## 10. コメントとイベント
+## 10. 完了証跡
+
+```bash
+backlog evidence add <backlog-id> --commit <full-hash>
+  [--actor <name>] [--if-version <n>]
+backlog evidence none <backlog-id> --reason read_only|qa
+  [--actor <name>] [--if-version <n>]
+backlog evidence replace <backlog-id>
+  --supersedes <event-sequence>... --commit <full-hash>
+  [--actor <name>] [--if-version <n>]
+backlog evidence list <backlog-id> [--all]
+```
+
+- `add`と`none`は`in_progress`だけ、`replace`は`in_progress`または条件を満たす`done`で使う。
+- `add`と`replace`は完全なコミットハッシュ、コミットオブジェクト、`start_head`より後の厳密な子孫、現在の`HEAD`からの到達可能性を検証する。
+- `none`は`reason`が`read_only`または`qa`で、作業木全体が無差分かつ現在の`HEAD == start_head`の場合だけ記録する。
+- `list`は保存済みイベントだけを読み、Gitを起動しない。既定は現在有効な証跡、`--all`は置換済み履歴も返す。
+- `add`または`replace`のコミット変更経路と現在の未コミット経路が重なる場合も、証跡を一件追記して終了値`0`を返す。成功データは`stdout`、`UNCOMMITTED_PATH_OVERLAP`警告は`stderr`へ分離する。
+- Git検証または警告対象経路を確定できない場合は許可継続せず、イベントを追加せず終了値`6`とする。
+
+詳細なペイロード、置換、作業周期、警告、履歴書換えは[タスク単位のコミット証跡](14-task-commit-evidence.md)に従う。
+
+## 11. コメントとイベント
 
 ```bash
 backlog comment <backlog-id> <body>
@@ -446,9 +483,9 @@ backlog events
 
 `events` の条件は論理積で適用する。`--since` は指定時刻以上、`--until` は指定時刻以下を含む。時刻は協定世界時の `RFC 3339` 文字列とする。並び順は `occurred_at ASC, id ASC` とする。位置引数は受け付けない。
 
-現在生成するイベント種別は `created`、`status_changed`、`assigned`、`epic_changed`、`metadata_changed`、`dependency_added`、`dependency_removed`、`commented` である。
+現在生成するイベント種別は`created`、`status_changed`、`assigned`、`epic_changed`、`metadata_changed`、`dependency_added`、`dependency_removed`、`commented`、`completion_evidence_recorded`である。
 
-## 11. SQLクエリー
+## 12. SQLクエリー
 
 ```bash
 backlog query '<select-or-with-statement>' [query options]
@@ -471,7 +508,7 @@ backlog query --file <path> [query options]
 
 `--max-rows` で切り詰めた場合も有効な出力を閉じ、`stderr` へ `QUERY_TRUNCATED` を出す。重複する列名を拒否し、暗黙の行数上限は設けない。ヘルプは公開ビュー `v_epics`、`v_backlogs`、`v_backlog_dependencies`、`v_backlog_events` を案内する。
 
-## 12. ウェブ画面
+## 13. ウェブ画面
 
 ```bash
 backlog serve [--addr 127.0.0.1:4783]
@@ -483,7 +520,7 @@ backlog serve [--addr 127.0.0.1:4783]
 - HTTPは `GET` だけを提供し、更新操作の経路を追加しない。
 - `--open` は未実装であり表示しない。
 
-## 13. 出力と終了値
+## 14. 出力と終了値
 
 - 成功データは `stdout`、警告、診断、エラーは `stderr` へ出力する。
 - `--format json` の成功結果は `stdout` へJSON文書を一つだけ出す。更新結果の `events` は常に配列とする。
@@ -497,17 +534,17 @@ backlog serve [--addr 127.0.0.1:4783]
 | 2 | 引数・入力検証エラー、未知のコマンド経路、ヘルプと出力形式の競合 |
 | 3 | 対象が存在しない |
 | 4 | `version` または担当者の競合 |
-| 5 | 操作の前提条件違反。状態遷移、依存関係、既存バックアップ出力を含む |
-| 6 | データベース、SQL、ファイルシステムの実行エラー |
+| 5 | 操作の前提条件違反。状態遷移、依存関係、完了証跡、既存バックアップ出力を含む |
+| 6 | データベース、SQL、ファイルシステム、Git実行のエラー |
 | 7 | 埋め込み済みマイグレーションの不整合。`init`の適用失敗を含む |
 | 8 | `doctor`が不整合を検出したか、未知のイベントのため整合性を確定できない |
 
 `doctor`が検査を完了して終了値`8`を返す場合は、第4.1.2節の結果を`stdout`へ出す。それ以外の異常終了では`stdout`を空にし、表形式では人間向け診断、JSONではJSONエラーオブジェクトを`stderr`へ一つ出す。
 
-## 14. 文書、ADR、実装計画の同期
+## 15. 文書、ADR、実装計画の同期
 
 コマンド、位置引数、公開オプション、既定値、許可値、制約、出力、副作用を変更する場合は、同じ変更で本書と第3.7節の登録簿を更新する。実装だけ、ヘルプだけ、設計書だけを先行させてはならない。
 
 この判断はCLIアダプターの既存責務内にあり、新しい永続データ、公開SQLビュー、イベントスキーマ、セキュリティ境界を追加しないため、現在のADRの追加または変更は不要である。将来、機械向けヘルプの公開スキーマを追加する場合はADRを先に作成する。
 
-[CLIヘルプ実装計画](../impl-plan/05-5-cli-help.md)は、段階5完了後かつ段階6より前の作業として、単一登録簿、`help`、`--help`、`-h`、データベース無接続、経路集合とオプション集合の同期試験を定める。段階6の未実装コマンドを、このヘルプ実装だけを理由に実装済みへ移してはならない。
+[CLIヘルプ実装計画](../impl-plan/05-5-cli-help.md)は、単一登録簿、`help`、`--help`、`-h`、データベース無接続、経路集合とオプション集合の同期試験を定める。段階6と段階8の実装済み経路も同じ登録簿と同期試験へ追加済みである。

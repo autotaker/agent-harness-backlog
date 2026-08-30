@@ -9,7 +9,8 @@
 | CLI統合 | コマンド、標準出力・標準エラー出力、終了コード、基準値JSON |
 | 並行性 | 版の競合、ビジー状態のエラー伝播、`serve` 中のCLI更新操作 |
 | 運用 | オンラインバックアップ、出力先保護、読み取り専用診断、失敗時清掃 |
-| ウェブ画面 | 経路、絞り込み、HTMLエスケープ、読み取り専用保証 |
+| ウェブ処理部 | 経路、絞り込み、HTMLエスケープ、読み取り専用保証、異常応答 |
+| 実ブラウザー`E2E` | 可視の画面移動、詳細導線、キーボード操作、段階的拡張、外部要求の不在 |
 | リリース起動確認 | 各オペレーティングシステム・アーキテクチャの起動、初期化、作成、問い合わせ、`serve` |
 
 ## 2. ドメイン単体テスト
@@ -87,6 +88,9 @@ SELECT json_extract(payload, '$.body') FROM v_backlog_events;
 - エラーJSON
 - 終了コード
 - 標準出力へ余計なログを出さないこと
+- `start`が`status_changed v2`へ`start_head`を記録すること
+- `evidence add|none|replace|list`の出力、Git検証、置換、警告の出力先
+- 証跡なし、種別混在、旧周期だけの証跡で`complete`が終了値`5`となり、状態とイベントを変更しないこと
 
 ## 6. ウェブ画面テスト
 
@@ -96,9 +100,72 @@ SELECT json_extract(payload, '$.body') FROM v_backlog_events;
 - `POST`、`PUT`、`PATCH`、`DELETE` のAPIが存在しない。
 - ループバック以外の待受を拒否する。
 
-## 7. 段階6の受け入れシナリオ
+Goの処理部試験は、`GET`と`HEAD`、`405`、不正クエリー、読み取りモデル失敗、セキュリティヘッダー、未知・不正イベント、ページ上限を網羅する。実ブラウザー試験へ同じ異常系をすべて重複させない。
 
-### 7.1 バックアップ
+## 7. 実ブラウザー `E2E`
+
+### 7.1 実行境界
+
+[ADR-017](../adr/017-browser-e2e.md)に従い、`@playwright/test`とロック済み`Chromium`を開発時だけ使う。標準コマンドは次のとおりとする。
+
+```bash
+npm run test:e2e
+make test-e2e
+```
+
+`npm run test:e2e`は`make build`、試験用データ作成、`playwright test`を順に実行し、構築した`bin/backlog`だけを使う。`make test-e2e`は`npm run test:e2e`へ委譲し、別の試験集合を持たない。新しい環境では`npm ci`後に`npm exec playwright install chromium`、Linuxの継続的インテグレーションでは`npm exec playwright install --with-deps chromium`を明示実行する。ブラウザーの取得を試験本体へ隠さず、導入失敗時にシステムブラウザー、別ブラウザー、遠隔ブラウザーへ切り替えない。
+
+実ブラウザー試験は作業者数を一つ、再試行を0回とする。チェックイン済みソースから構築した`backlog`、一時Gitリポジトリ、一時`.backlog/backlog.db`、一つのループバック待受だけを使う。標準プロジェクトデータベース、既存の`serve`、利用者のブラウザー状態、外部サービスを使わない。
+
+### 7.2 試験用データ
+
+試験用データは公開CLIだけで次を作る。SQLiteへ直接書き込まず、固定した識別子を仮定せず、作成結果から識別子を読む。
+
+- 子バックログを持つエピックと、子を持たないエピック
+- 着手可能な`open`、依存待ちの`open`、`in_progress`、`done`、`cancelled`
+- 進捗コメントと、`<script>`風の題名またはコメント
+- `status_changed v2`の`start_head`
+- `completion_evidence_recorded v1`のコミット証跡
+
+`done`は一時Gitリポジトリで`start`後に試験用ファイルをコミットし、完全ハッシュを`evidence add`へ渡してから`complete`して作る。`none`分岐、未知・不正イベント、41件以上のページ分割はCLI・Go試験または独立品質保証ですでに固定するため、最小のブラウザー用データへ重複させない。
+
+### 7.3 起動と終了
+
+1. 試験開始時に一時ディレクトリ、Gitリポジトリ、データベース、試験用データを作る。
+2. `BACKLOG_E2E_PORT`の正のポート番号、未指定時は`14783`を使い、`backlog serve`を子プロセスとして起動する。値不正または使用中なら失敗とし、空きポート探索や別サーバーへの自動切替を行わない。
+3. `/healthz`が成功するまで最大10秒待つ。子プロセスの早期終了または時間超過は、その標準エラー出力を付けて失敗する。
+4. 全試験後に割り込みで停止し、5秒以内に終了しなければ失敗として強制終了する。成功・失敗のどちらでも一時ディレクトリを後処理し、子プロセスを残さない。
+
+### 7.4 対象画面と操作
+
+次をHTTP要求の直接比較だけでなく、可視のリンク、フォーム、役割、アクセシブルな名前、キーボード操作から確認する。
+
+1. `/`の既定カンバンで4状態と未着手の利用可能性を確認する。
+2. 可視の画面切り替えで一覧とタイムラインへ移り、URL、`h1`、試験用バックログが一致することを確認する。
+3. 一覧のリンクから`/backlogs/<id>`へ移り、詳細、コメント、`Start HEAD`、完了コミット証跡を確認する。
+4. タイムラインと詳細の`Rich`／`JSON`リンクを操作し、整形済みのプレーンテキストを確認する。
+5. 大域ナビゲーションから`/epics`へ移り、エピックカードから子バックログ詳細へ移る。
+6. `Tab`と`Enter`だけで、スキップリンク、大域ナビゲーション、画面切り替え、詳細リンクの代表経路を操作する。
+7. スクリプト風文字列が文字列として表示され、ダイアログ、スクリプト実行、外部要求を発生させないことを確認する。
+8. 作成、割り当て、完了、削除の操作部品がなく、絞り込みフォームが`GET`であることを確認する。
+
+ブラウザーの全要求を監視し、起動したループバックの同一オリジン以外、または画面操作からの`GET`以外を観測した時点で失敗する。固定CSSクラスやHTML全体の基準値より、役割、名前、見出し、リンク、可視テキストを優先して選択する。
+
+### 7.5 証拠と非目標
+
+通常時は試験名一覧、終了値、所要時間を証拠とする。失敗時だけ`test-results/`へトレース、画面画像、動画を残し、`playwright-report/`へHTML報告を作る。生成物はGitへ追加しない。品質保証担当と統括役は、対象コミット、実行コマンド、合否、失敗時の証拠経路をバックログまたは品質報告へ記録する。
+
+次は非目標とする。
+
+- HTTP要求だけを並べた疑似ブラウザー試験
+- ウェブ更新操作、内部JSON API、遠隔サーバー、外部認証
+- GitHub API、Tap、Homebrew、Cask、その他の外部サービス
+- `Firefox`、`WebKit`、端末機種の網羅、画素単位の画像差分
+- 再試行による不安定試験の許可継続、`fallback`、`fail open`、後方互換性専用の接着層
+
+## 8. 段階6の受け入れシナリオ
+
+### 8.1 バックアップ
 
 - WALモードの入力へ別接続から更新をコミットしながら`backup`を実行できる。入力側の更新が不必要に失敗せず、出力は単独で開け、`PRAGMA integrity_check`と`PRAGMA foreign_key_check`に合格する。
 - 同時更新がスナップショットへ含まれるかはSQLiteが確定した時点に従う。関連する現在状態とイベントの一部だけが含まれる破れた状態を許さない。
@@ -110,7 +177,7 @@ SELECT json_extract(payload, '$.body') FROM v_backlog_events;
 - 注入したコピー失敗、容量不足、取消しでは終了値`6`とし、この実行が作った出力主ファイルと付随ファイルを残さない。清掃失敗時は残ったパスを`stderr`へ示す。
 - `--output`欠落、空文字、`-`、位置引数、上書きを意図する未定義オプションを終了値`2`で拒否する。
 
-### 7.2 `doctor`
+### 8.2 `doctor`
 
 - 正常なデータベースでは10検査を固定順ですべて`pass`とし、表形式とJSONの件数を一致させ、終了値`0`を返す。
 - JSONはスキーマ`1`、絶対`db`、全体`status`、固定順の`checks`を持つ。表形式は`CHECK`、`STATUS`、`ISSUES`、`UNKNOWN`の列を使う。
@@ -122,39 +189,76 @@ SELECT json_extract(payload, '$.body') FROM v_backlog_events;
 - 診断前後で、同時更新がない入力の主データベースとWALの論理内容、`schema_migrations`、イベント件数が変わらない。`doctor`はチェックポイント、マイグレーション、修復、バックアップを行わない。SQLiteの読み取りロックと共有メモリー調整は許容する。
 - `fail`または`unknown`の完了結果は終了値`8`でも`stdout`へ出し、通常の`stderr`は空にする。実行エラーだけが結果を出さず`stderr`へ診断する。
 
-## 8. `v1`受け入れシナリオ
+## 9. 現行CLIの基本フロー
+
+コマンドはGitリポジトリ内で実行し、作成結果のJSONから実際のエピック識別子とバックログ識別子を読み、後続の`<epic-id>`、`<first-id>`、`<second-id>`へ渡す。識別子を`1`や`2`と仮定しない。
 
 ```bash
-backlog init
-backlog epic create --title "認証対応" --json
-backlog create --epic 1 --title "API調査" --json
-backlog create --epic 1 --title "実装" --json
-backlog dependency add 2 --on 1
-backlog list --actionable --json
-backlog start 1 --actor researcher
-backlog comment 1 "仕様を確認" --kind progress --actor researcher
-backlog complete 1 --actor researcher
-backlog list --actionable --json
-backlog start 2 --actor worker
-backlog complete 2 --actor worker
-backlog query 'SELECT * FROM v_backlog_events ORDER BY id' --json
-backlog doctor --json
-backlog serve
+./bin/backlog init
+./bin/backlog --json epic create --title "認証対応"
+./bin/backlog --json create --epic <epic-id> --title "API調査"
+./bin/backlog --json create --epic <epic-id> --title "実装"
+./bin/backlog dependency add <second-id> --on <first-id> --actor planner
+./bin/backlog --json list --actionable
+./bin/backlog start <first-id> --actor researcher
+./bin/backlog comment <first-id> "仕様を確認" --kind progress --actor researcher
 ```
+
+`start`は現在の完全な`HEAD`を`status_changed v2`の`start_head`へ記録する。リポジトリ、`HEAD`、コミットをGitから解決できない場合は、状態とイベントを変更せず終了値`6`とする。
+
+追跡対象ファイルを変更した作業では、統括役がレビュー済み経路だけをコミットした後、その完全ハッシュを記録してから担当者が完了する。
+
+```bash
+./bin/backlog --json evidence add <first-id> --commit <full-hash> --actor root
+./bin/backlog --json evidence list <first-id>
+./bin/backlog complete <first-id> --actor researcher
+```
+
+`evidence add`は対象コミットが`start_head`より後の厳密な子孫で、現在の`HEAD`から到達できることを検証する。対象コミットと現在の未コミット経路が重なる場合は、証跡記録と終了値`0`を維持し、成功JSONを`stdout`、`UNCOMMITTED_PATH_OVERLAP`警告を`stderr`へ分離する。Git検証または経路集合を確定できなければ、イベントを追加せず終了値`6`とする。
+
+依存先の完了後、二件目は着手可能になる。読み取り専用調査または追跡対象ファイルを変更しない独立品質保証なら、作業木が無差分で`HEAD == start_head`のまま`none`を記録して完了できる。
+
+```bash
+./bin/backlog --json list --actionable
+./bin/backlog start <second-id> --actor researcher
+./bin/backlog evidence none <second-id> --reason read_only --actor researcher
+./bin/backlog complete <second-id> --actor researcher
+```
+
+`none`の理由は`read_only`または`qa`だけとする。追跡差分、未追跡ファイル、`HEAD`移動があれば証跡記録または完了を終了値`5`で拒否する。品質文書や試験データを変更した品質保証は`none`ではなくコミット証跡を使う。
+
+証跡なしで次を実行した場合は、`stdout`を空、エラーを`stderr`へ出し、終了値`5`で拒否して`in_progress`と版を維持する。
+
+```bash
+./bin/backlog complete <in-progress-id> --actor <assignee>
+```
+
+完了後の読み取り・診断・画面確認は次を正本とする。
+
+```bash
+./bin/backlog --json query \
+  'SELECT * FROM v_backlog_events ORDER BY id'
+./bin/backlog --json doctor
+./bin/backlog serve --addr 127.0.0.1:4783
+```
+
+`query`と正常な`doctor`は終了値`0`で結果を`stdout`へ返す。`doctor`が不整合または未知イベントを判定した場合は、完全な検査結果を`stdout`へ返したまま終了値`8`とする。`serve`は起動先を`stderr`へ表示し、ループバックで停止されるまで動作する。別の端末またはブラウザーから`/`、`/epics`、`/backlogs/<id>`を確認し、割り込みで終了する。
 
 期待結果:
 
-1. 依存関係追加後、1だけ着手可能。
-2. 1の完了後、2が着手可能。
-3. 各更新操作に対応するイベントが存在する。
-4. イベント連番はバックログごとに連続する。
-5. `doctor`の全検査が`pass`で成功する。
-6. ウェブ画面の3つの表示で同じ内容を確認できる。
+1. 依存関係追加後、先行バックログだけが着手可能になる。
+2. `start`ごとに一つの`start_head`が記録される。
+3. `evidence add`または`evidence none`が`complete`より前に存在し、証跡なしの完了は状態を変えず拒否される。
+4. 先行バックログの完了後、後続バックログが着手可能になる。
+5. 各更新操作に対応するイベントが存在し、連番と版がバックログごとに連続する。
+6. `doctor`の全検査が`pass`で成功する。
+7. ウェブ画面のカンバン、一覧、タイムライン、エピック一覧、詳細が同じ内容を表示する。
 
-## 9. 完了条件
+## 10. 完了条件
 
 - 全必須要件と受け入れシナリオが通る。
 - レース検出器と静的解析が通る。
+- `make test-e2e`がループバックかつ破棄可能な試験用データで通る。
 - 各対象環境のアーカイブを継続的インテグレーションで起動確認する。
 - `README`、CLIヘルプ、スキーマ文書が同期している。
 - リリースアーカイブにチェックサム、ライセンス、第三者告知が含まれる。
