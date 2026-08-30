@@ -28,6 +28,7 @@
 12. [テスト・受け入れ条件](11-testing-and-acceptance.md)
 13. [実装計画](../impl-plan/README.md)
 14. [設計判断記録（ADR）](../adr/README.md)
+15. [タスク単位のコミット証跡](14-task-commit-evidence.md)（承認済み・未実装）
 
 ## 設計の要点
 
