@@ -140,17 +140,17 @@ func TestOpenServiceReadOnlyConfiguresQueryOnly(t *testing.T) {
 func TestMaterializedRowsPanicsOnProtocolMisuse(t *testing.T) {
 	tests := map[string]func(){
 		"without current row": func() {
-			(&materializedRows{data: [][]any{{int64(1)}}}).Scan()
+			_ = (&materializedRows{data: [][]any{{int64(1)}}}).Scan()
 		},
 		"column count mismatch": func() {
 			rows := &materializedRows{columns: []string{"id"}, data: [][]any{{int64(1)}}}
 			rows.Next()
-			rows.Scan()
+			_ = rows.Scan()
 		},
 		"destination type mismatch": func() {
 			rows := &materializedRows{columns: []string{"id"}, data: [][]any{{int64(1)}}}
 			rows.Next()
-			rows.Scan(new(int))
+			_ = rows.Scan(new(int))
 		},
 	}
 	for name, test := range tests {
