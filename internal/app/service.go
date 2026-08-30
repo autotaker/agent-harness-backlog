@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/autotaker/agent-harness-backlog/internal/domain"
+	gitboundary "github.com/autotaker/agent-harness-backlog/internal/git"
 	"github.com/autotaker/agent-harness-backlog/internal/store/sqlite"
 )
 
@@ -212,6 +213,29 @@ func (s *Service) lifecycle(ctx context.Context, input LifecycleInput, action do
 	if err := validateActor(input.Actor); err != nil {
 		return result, err
 	}
+	startHead := ""
+	if action == domain.ActionStart {
+		repository, err := gitboundary.Discover(ctx)
+		if err != nil {
+			return result, err
+		}
+		startHead, err = repository.Head(ctx)
+		if err != nil {
+			return result, err
+		}
+	}
+	if action == domain.ActionComplete {
+		current, err := s.Store.GetBacklog(ctx, input.BacklogID)
+		if err != nil {
+			return result, err
+		}
+		if input.IfVersion != nil && *input.IfVersion != current.Version {
+			return result, &sqlite.VersionConflictError{BacklogID: input.BacklogID, Expected: *input.IfVersion, Actual: current.Version}
+		}
+		if err := s.validateCompleteGit(ctx, input.BacklogID); err != nil {
+			return result, err
+		}
+	}
 	result, err := s.mutateBacklog(ctx, input.BacklogID, input.IfVersion, input.Actor, func(tx *sqlite.Tx, current domain.Backlog, now time.Time) (domain.Backlog, []eventSpec, error) {
 		// Preserve the existing transition-before-I/O ordering and error behavior.
 		if _, err := current.Status.Transition(action); err != nil {
@@ -225,12 +249,29 @@ func (s *Service) lifecycle(ctx context.Context, input LifecycleInput, action do
 				return domain.Backlog{}, nil, err
 			}
 		}
-		return planLifecycle(current, input, action, blocked, now)
+		if action == domain.ActionComplete {
+			events, err := tx.ListEventsForBacklog(ctx, current.ID)
+			if err != nil {
+				return domain.Backlog{}, nil, err
+			}
+			cycle, err := currentEvidenceCycle(events)
+			if err != nil {
+				return domain.Backlog{}, nil, err
+			}
+			if err := validateCompleteEvidence(cycle); err != nil {
+				return domain.Backlog{}, nil, err
+			}
+		}
+		return planLifecycleWithStartHead(current, input, action, blocked, now, startHead)
 	})
 	return result, err
 }
 
 func planLifecycle(current domain.Backlog, input LifecycleInput, action domain.LifecycleAction, blocked bool, now time.Time) (domain.Backlog, []eventSpec, error) {
+	return planLifecycleWithStartHead(current, input, action, blocked, now, "")
+}
+
+func planLifecycleWithStartHead(current domain.Backlog, input LifecycleInput, action domain.LifecycleAction, blocked bool, now time.Time, startHead string) (domain.Backlog, []eventSpec, error) {
 	nextStatus, err := current.Status.Transition(action)
 	if err != nil {
 		return domain.Backlog{}, nil, err
@@ -261,7 +302,11 @@ func planLifecycle(current domain.Backlog, input LifecycleInput, action domain.L
 		next.Assignee = &assignee
 		events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: nil, To: &assignee}})
 	}
-	events = append(events, eventSpec{Type: domain.EventStatusChanged, Payload: domain.StatusChangedV1{From: current.Status, To: nextStatus, Reason: input.Reason}})
+	if action == domain.ActionStart && startHead != "" {
+		events = append(events, eventSpec{Type: domain.EventStatusChanged, Payload: domain.StatusChangedV2{From: current.Status, To: nextStatus, StartHead: startHead, Reason: input.Reason}})
+	} else {
+		events = append(events, eventSpec{Type: domain.EventStatusChanged, Payload: domain.StatusChangedV1{From: current.Status, To: nextStatus, Reason: input.Reason}})
+	}
 	if action == domain.ActionRelease && input.Unassign && current.Assignee != nil {
 		events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: current.Assignee, To: nil}})
 		next.Assignee = nil

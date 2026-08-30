@@ -475,6 +475,8 @@ func TestEventPresentationClassifiesSchemasAndPrettyPrintsJSON(t *testing.T) {
 		{ID: 2, EventType: "future_event", PayloadVersion: 99, Payload: `{"future":true}`},
 		{ID: 3, EventType: "status_changed", PayloadVersion: 1, Payload: `{"from":"open","to":"done"}`},
 		{ID: 4, EventType: "commented", PayloadVersion: 1, Payload: "not-json"},
+		{ID: 5, EventType: "status_changed", PayloadVersion: 2, Payload: `{"from":"open","to":"in_progress","start_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`},
+		{ID: 6, EventType: "completion_evidence_recorded", PayloadVersion: 1, Payload: `{"kind":"commit","commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","supersedes_sequences":[4]}`},
 	}
 	views := makeEventViews(events)
 	if got := views[0].PresentationState; got != "known" {
@@ -497,6 +499,12 @@ func TestEventPresentationClassifiesSchemasAndPrettyPrintsJSON(t *testing.T) {
 	}
 	if views[3].RawJSON != "not-json" || views[3].PresentationState != "invalid" {
 		t.Fatalf("invalid JSON presentation = %#v", views[3])
+	}
+	if views[4].PresentationState != "known" || views[4].Summary != "Open → In Progress" || len(views[4].Fields) != 2 || views[4].Fields[1].Label != "Start HEAD" {
+		t.Fatalf("status v2 presentation = %#v", views[4])
+	}
+	if views[5].PresentationState != "known" || views[5].Summary != "Completion commit recorded" || len(views[5].Fields) != 2 || views[5].Fields[0].Label != "Commit" || views[5].Fields[1].Label != "Supersedes" {
+		t.Fatalf("completion evidence presentation = %#v", views[5])
 	}
 }
 

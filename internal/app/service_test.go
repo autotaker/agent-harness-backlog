@@ -47,22 +47,22 @@ func TestServiceLifecycleAndDependency(t *testing.T) {
 	if len(completed.Events) != 2 || completed.Events[0].EventType != domain.EventAssigned || completed.Events[1].EventType != domain.EventStatusChanged {
 		t.Fatalf("start events = %#v", completed.Events)
 	}
-	completed, err = service.Complete(ctx, LifecycleInput{BacklogID: first.Backlog.ID, Actor: "worker", IfVersion: ptr(int64(3))})
+	if _, err = service.Complete(ctx, LifecycleInput{BacklogID: first.Backlog.ID, Actor: "worker", IfVersion: ptr(int64(3))}); !errors.Is(err, ErrCommitEvidenceRequired) {
+		t.Fatalf("complete error = %v, want ErrCommitEvidenceRequired", err)
+	}
+	current, err := service.GetBacklog(ctx, first.Backlog.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if completed.Backlog.Status != domain.StatusDone || completed.Backlog.Version != 4 {
-		t.Fatalf("complete result = %#v", completed.Backlog)
+	if current.Status != domain.StatusInProgress || current.Version != 3 {
+		t.Fatalf("rejected complete changed backlog = %#v", current)
 	}
 	available, err := service.GetBacklog(ctx, second.Backlog.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if available.Availability == nil || *available.Availability != domain.AvailabilityActionable {
+	if available.Availability == nil || *available.Availability != domain.AvailabilityBlocked {
 		t.Fatalf("second availability = %v", available.Availability)
-	}
-	if _, err := service.Start(ctx, LifecycleInput{BacklogID: second.Backlog.ID, Actor: "worker"}); err != nil {
-		t.Fatal(err)
 	}
 }
 

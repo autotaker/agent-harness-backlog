@@ -85,6 +85,44 @@ type CommentInput struct {
 	IfVersion *int64
 }
 
+// EvidenceInput contains one completion evidence mutation.
+type EvidenceInput struct {
+	BacklogID           int64
+	Actor               string
+	Commit              string
+	Reason              domain.EvidenceReason
+	SupersedesSequences []int64
+	IfVersion           *int64
+}
+
+// EvidenceRecord is the read-only projection of one evidence event.
+type EvidenceRecord struct {
+	ID                  int64
+	BacklogID           int64
+	Sequence            int64
+	Kind                domain.EvidenceKind
+	Commit              string
+	Reason              domain.EvidenceReason
+	Actor               string
+	OccurredAt          time.Time
+	SupersedesSequences []int64
+	Superseded          bool
+}
+
+// EvidenceWarning is a non-persistent diagnostic emitted after a successful
+// commit evidence mutation when uncommitted paths overlap the commit.
+type EvidenceWarning struct {
+	Commit string
+	Paths  []string
+}
+
+// EvidenceMutationResult contains the normal mutation result and an optional
+// non-persistent overlap warning.
+type EvidenceMutationResult struct {
+	MutationResult
+	Warning *EvidenceWarning
+}
+
 // DependencyInput identifies the source and prerequisite Backlogs.
 type DependencyInput struct {
 	BacklogID   int64

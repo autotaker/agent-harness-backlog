@@ -299,6 +299,39 @@ func TestDoctorCountsUnknownEventWithoutInterpretingPayload(t *testing.T) {
 	}
 }
 
+func TestDoctorRecognizesCompletionEvidencePayload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doctor-evidence.db")
+	writer := openMigratedStore(t, path)
+	defer writer.Close()
+	now := timestampForTest()
+	if _, err := writer.DB().Exec(`INSERT INTO epics(id, title, created_at, updated_at) VALUES (1, 'Epic', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.DB().Exec(`INSERT INTO backlogs(id, epic_id, title, description, status, created_by, version, created_at, updated_at, closed_at) VALUES (1, 1, 'Backlog', '', 'open', 'worker', 1, ?, ?, NULL)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.DB().Exec(`INSERT INTO backlog_events(backlog_id, sequence, event_type, payload_version, actor, occurred_at, payload) VALUES (1, 1, 'completion_evidence_recorded', 1, 'worker', ?, ?)`, now, `{"kind":"none","reason":"qa"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	report, err := reader.Doctor(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != DoctorPass {
+		t.Fatalf("doctor status = %s, want pass", report.Status)
+	}
+	check := report.Checks[9]
+	if check.ID != "event_payloads" || check.Status != DoctorPass || check.Issues == nil || *check.Issues != 0 || check.Unknown == nil || *check.Unknown != 0 {
+		t.Fatalf("event payload check = %#v", check)
+	}
+}
+
 func TestDoctorReportsCorruptFileShape(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-a-database.db")
 	if err := os.WriteFile(path, []byte("not sqlite"), 0o600); err != nil {

@@ -444,6 +444,11 @@ func expectedHelpPaths() []string {
 		"dependency add",
 		"dependency remove",
 		"dependency list",
+		"evidence",
+		"evidence add",
+		"evidence none",
+		"evidence replace",
+		"evidence list",
 		"comment",
 		"events",
 		"backup",
@@ -457,7 +462,7 @@ func expectedRootHelpRoutes() []string {
 	paths := expectedHelpPaths()
 	routes := make([]string, 0, len(paths)-2)
 	for _, path := range paths {
-		if path == "epic" || path == "dependency" {
+		if path == "epic" || path == "dependency" || path == "evidence" {
 			continue
 		}
 		routes = append(routes, path)

@@ -28,6 +28,10 @@ func TestCommandRegistryContainsEveryImplementedLeaf(t *testing.T) {
 		"dependency add",
 		"dependency remove",
 		"dependency list",
+		"evidence add",
+		"evidence none",
+		"evidence replace",
+		"evidence list",
 		"comment",
 		"events",
 		"backup",
@@ -75,6 +79,7 @@ func TestCommandRegistryGroupsExposeOnlyDirectChildren(t *testing.T) {
 	checks := map[string][]string{
 		"epic":       {"create", "show", "list", "update"},
 		"dependency": {"add", "remove", "list"},
+		"evidence":   {"add", "none", "replace", "list"},
 	}
 	for groupName, want := range checks {
 		group, ok := registry.resolve([]string{groupName})

@@ -28,9 +28,12 @@ const (
 	EventDependencyRemoved EventType = "dependency_removed"
 	// EventCommented records a free-text comment.
 	EventCommented EventType = "commented"
+	// EventCompletionEvidenceRecorded records one completion evidence relation.
+	EventCompletionEvidenceRecorded EventType = "completion_evidence_recorded"
 )
 
 const payloadVersion1 = 1
+const payloadVersion2 = 2
 
 // CreatedV1 is the version-one payload for EventCreated.
 type CreatedV1 struct {
@@ -46,6 +49,15 @@ type StatusChangedV1 struct {
 	From   Status  `json:"from"`
 	To     Status  `json:"to"`
 	Reason *string `json:"reason,omitempty"`
+}
+
+// StatusChangedV2 is the version-two lifecycle payload used when work starts.
+// StartHead records the exact Git HEAD that begins the work cycle.
+type StatusChangedV2 struct {
+	From      Status  `json:"from"`
+	To        Status  `json:"to"`
+	StartHead string  `json:"start_head"`
+	Reason    *string `json:"reason,omitempty"`
 }
 
 // AssignedV1 is the version-one payload for EventAssigned.
@@ -102,13 +114,41 @@ type CommentedV1 struct {
 	Kind *CommentKind `json:"kind,omitempty"`
 }
 
+// EvidenceKind identifies the two supported completion evidence forms.
+type EvidenceKind string
+
+const (
+	// EvidenceKindCommit links a Backlog to one complete Git commit.
+	EvidenceKindCommit EvidenceKind = "commit"
+	// EvidenceKindNone records a verified no-change cycle.
+	EvidenceKindNone EvidenceKind = "none"
+)
+
+// EvidenceReason explains a none evidence record.
+type EvidenceReason string
+
+const (
+	// EvidenceReasonReadOnly identifies read-only work.
+	EvidenceReasonReadOnly EvidenceReason = "read_only"
+	// EvidenceReasonQA identifies independent quality assurance with no tracked changes.
+	EvidenceReasonQA EvidenceReason = "qa"
+)
+
+// CompletionEvidenceV1 is the version-one payload for completion evidence.
+type CompletionEvidenceV1 struct {
+	Kind                EvidenceKind   `json:"kind"`
+	Commit              string         `json:"commit,omitempty"`
+	Reason              EvidenceReason `json:"reason,omitempty"`
+	SupersedesSequences []int64        `json:"supersedes_sequences,omitempty"`
+}
+
 // Validate checks the event payload against its event type and version.
 func ValidatePayload(eventType EventType, version int, payload []byte) error {
 	_, err := DecodePayload(eventType, version, payload)
 	return err
 }
 
-// EncodePayload validates and encodes a typed version-one event payload.
+// EncodePayload validates and encodes a typed event payload.
 func EncodePayload(eventType EventType, payload any) ([]byte, error) {
 	if err := validatePayloadValue(eventType, payload); err != nil {
 		return nil, err
@@ -122,10 +162,10 @@ func EncodePayload(eventType EventType, payload any) ([]byte, error) {
 
 // DecodePayload strictly decodes a known event payload and rejects unknown fields.
 func DecodePayload(eventType EventType, version int, payload []byte) (any, error) {
-	if version != payloadVersion1 {
+	if version != payloadVersion1 && !(eventType == EventStatusChanged && version == payloadVersion2) {
 		return nil, fmt.Errorf("%w: %s payload version %d", ErrInvalidEventPayload, eventType, version)
 	}
-	if err := requirePayloadFields(eventType, payload); err != nil {
+	if err := requirePayloadFields(eventType, version, payload); err != nil {
 		return nil, err
 	}
 	var target any
@@ -133,7 +173,11 @@ func DecodePayload(eventType EventType, version int, payload []byte) (any, error
 	case EventCreated:
 		target = &CreatedV1{}
 	case EventStatusChanged:
-		target = &StatusChangedV1{}
+		if version == payloadVersion2 {
+			target = &StatusChangedV2{}
+		} else {
+			target = &StatusChangedV1{}
+		}
 	case EventAssigned:
 		target = &AssignedV1{}
 	case EventEpicChanged:
@@ -144,6 +188,8 @@ func DecodePayload(eventType EventType, version int, payload []byte) (any, error
 		target = &DependencyV1{}
 	case EventCommented:
 		target = &CommentedV1{}
+	case EventCompletionEvidenceRecorded:
+		target = &CompletionEvidenceV1{}
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnknownEventType, eventType)
 	}
@@ -166,20 +212,24 @@ func DecodePayload(eventType EventType, version int, payload []byte) (any, error
 	return value, nil
 }
 
-func requirePayloadFields(eventType EventType, payload []byte) error {
+func requirePayloadFields(eventType EventType, version int, payload []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &fields); err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrInvalidEventPayload, eventType, err)
 	}
 	required := map[EventType][]string{
-		EventCreated:           {"epic_id", "title", "description", "status", "assignee"},
-		EventStatusChanged:     {"from", "to"},
-		EventAssigned:          {"from", "to"},
-		EventEpicChanged:       {"from", "to"},
-		EventMetadataChanged:   {"changes"},
-		EventDependencyAdded:   {"depends_on_id"},
-		EventDependencyRemoved: {"depends_on_id"},
-		EventCommented:         {"body"},
+		EventCreated:                    {"epic_id", "title", "description", "status", "assignee"},
+		EventStatusChanged:              {"from", "to"},
+		EventAssigned:                   {"from", "to"},
+		EventEpicChanged:                {"from", "to"},
+		EventMetadataChanged:            {"changes"},
+		EventDependencyAdded:            {"depends_on_id"},
+		EventDependencyRemoved:          {"depends_on_id"},
+		EventCommented:                  {"body"},
+		EventCompletionEvidenceRecorded: {"kind"},
+	}
+	if eventType == EventStatusChanged && version == payloadVersion2 {
+		required[EventStatusChanged] = append(required[EventStatusChanged], "start_head")
 	}
 	for _, field := range required[eventType] {
 		if _, ok := fields[field]; !ok {
@@ -195,6 +245,8 @@ func targetValue(target any) any {
 		return *value
 	case *StatusChangedV1:
 		return *value
+	case *StatusChangedV2:
+		return *value
 	case *AssignedV1:
 		return *value
 	case *EpicChangedV1:
@@ -204,6 +256,8 @@ func targetValue(target any) any {
 	case *DependencyV1:
 		return *value
 	case *CommentedV1:
+		return *value
+	case *CompletionEvidenceV1:
 		return *value
 	default:
 		return target
@@ -231,21 +285,25 @@ func validatePayloadValue(eventType EventType, payload any) error {
 			}
 		}
 	case EventStatusChanged:
-		value, ok := payload.(StatusChangedV1)
-		if !ok {
-			if pointer, pointerOK := payload.(*StatusChangedV1); pointerOK && pointer != nil {
-				value, ok = *pointer, true
+		if value, ok := statusChangedV1Value(payload); ok {
+			if err := validateStatusChanged(value.From, value.To, value.Reason); err != nil {
+				return err
 			}
+			break
 		}
-		if !ok || value.From.Validate() != nil || value.To.Validate() != nil {
-			return invalid("status values are invalid")
+		if value, ok := statusChangedV2Value(payload); ok {
+			if err := validateStatusChanged(value.From, value.To, value.Reason); err != nil {
+				return err
+			}
+			if value.From != StatusOpen || value.To != StatusInProgress {
+				return invalid("status changed v2 is only valid for start")
+			}
+			if err := validateFullHash(value.StartHead); err != nil {
+				return invalid("start_head must be a complete commit hash")
+			}
+			break
 		}
-		if _, err := transitionBetween(value.From, value.To); err != nil {
-			return invalid(err.Error())
-		}
-		if err := ValidateReason(value.Reason); err != nil {
-			return invalid(err.Error())
-		}
+		return invalid("status changed payload is invalid")
 	case EventAssigned:
 		value, ok := payload.(AssignedV1)
 		if !ok {
@@ -253,16 +311,10 @@ func validatePayloadValue(eventType EventType, payload any) error {
 				value, ok = *pointer, true
 			}
 		}
-		if !ok || (value.From == nil && value.To == nil) || equalOptionalString(value.From, value.To) {
-			return invalid("assigned payload must change at least one value")
+		if !ok {
+			return invalid("assigned payload is invalid")
 		}
-		for field, candidate := range map[string]*string{"from": value.From, "to": value.To} {
-			if candidate != nil {
-				if err := ValidateActor(field, *candidate); err != nil {
-					return invalid(err.Error())
-				}
-			}
-		}
+		return validateAssignedPayload(value, invalid)
 	case EventEpicChanged:
 		value, ok := payload.(EpicChangedV1)
 		if !ok {
@@ -336,8 +388,116 @@ func validatePayloadValue(eventType EventType, payload any) error {
 				return invalid("unknown comment kind")
 			}
 		}
+	case EventCompletionEvidenceRecorded:
+		value, ok := payload.(CompletionEvidenceV1)
+		if !ok {
+			if pointer, pointerOK := payload.(*CompletionEvidenceV1); pointerOK && pointer != nil {
+				value, ok = *pointer, true
+			}
+		}
+		if !ok {
+			return invalid("completion evidence payload is invalid")
+		}
+		if err := validateCompletionEvidence(value, invalid); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("%w: %s", ErrUnknownEventType, eventType)
+	}
+	return nil
+}
+
+func statusChangedV1Value(payload any) (StatusChangedV1, bool) {
+	value, ok := payload.(StatusChangedV1)
+	if !ok {
+		pointer, pointerOK := payload.(*StatusChangedV1)
+		if pointerOK && pointer != nil {
+			return *pointer, true
+		}
+	}
+	return value, ok
+}
+
+func statusChangedV2Value(payload any) (StatusChangedV2, bool) {
+	value, ok := payload.(StatusChangedV2)
+	if !ok {
+		pointer, pointerOK := payload.(*StatusChangedV2)
+		if pointerOK && pointer != nil {
+			return *pointer, true
+		}
+	}
+	return value, ok
+}
+
+func validateStatusChanged(from, to Status, reason *string) error {
+	if from.Validate() != nil || to.Validate() != nil {
+		return fmt.Errorf("%w: %s: status values are invalid", ErrInvalidEventPayload, EventStatusChanged)
+	}
+	if _, err := transitionBetween(from, to); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrInvalidEventPayload, EventStatusChanged, err)
+	}
+	if err := ValidateReason(reason); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrInvalidEventPayload, EventStatusChanged, err)
+	}
+	return nil
+}
+
+func validateAssignedPayload(value AssignedV1, invalid func(string) error) error {
+	if (value.From == nil && value.To == nil) || equalOptionalString(value.From, value.To) {
+		return invalid("assigned payload must change at least one value")
+	}
+	for field, candidate := range map[string]*string{"from": value.From, "to": value.To} {
+		if candidate != nil {
+			if err := ValidateActor(field, *candidate); err != nil {
+				return invalid(err.Error())
+			}
+		}
+	}
+	return nil
+}
+
+func validateCompletionEvidence(value CompletionEvidenceV1, invalid func(string) error) error {
+	switch value.Kind {
+	case EvidenceKindCommit:
+		if err := validateFullHash(value.Commit); err != nil {
+			return invalid("commit must be a complete commit hash")
+		}
+		if value.Reason != "" {
+			return invalid("commit evidence must not include a reason")
+		}
+	case EvidenceKindNone:
+		if value.Commit != "" {
+			return invalid("none evidence must not include a commit")
+		}
+		switch value.Reason {
+		case EvidenceReasonReadOnly, EvidenceReasonQA:
+		default:
+			return invalid("none evidence reason is invalid")
+		}
+		if len(value.SupersedesSequences) != 0 {
+			return invalid("none evidence must not supersede evidence")
+		}
+	default:
+		return invalid("evidence kind is invalid")
+	}
+	previous := int64(0)
+	for _, sequence := range value.SupersedesSequences {
+		if sequence < 1 || sequence <= previous {
+			return invalid("superseded sequences must be strictly increasing positive integers")
+		}
+		previous = sequence
+	}
+	return nil
+}
+
+func validateFullHash(value string) error {
+	if len(value) != 40 && len(value) != 64 {
+		return ErrInvalidInput
+	}
+	for _, char := range value {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') && (char < 'A' || char > 'F') {
+			return ErrInvalidInput
+		}
 	}
 	return nil
 }
@@ -380,9 +540,19 @@ func NewEvent(backlogID, sequence int64, eventType EventType, actor string, occu
 		BacklogID:      backlogID,
 		Sequence:       sequence,
 		EventType:      eventType,
-		PayloadVersion: payloadVersion1,
+		PayloadVersion: payloadVersionFor(eventType, payload),
 		Actor:          actor,
 		OccurredAt:     occurredAt.UTC(),
 		Payload:        encoded,
 	}, nil
+}
+
+func payloadVersionFor(eventType EventType, payload any) int {
+	if eventType == EventStatusChanged {
+		switch payload.(type) {
+		case StatusChangedV2, *StatusChangedV2:
+			return payloadVersion2
+		}
+	}
+	return payloadVersion1
 }

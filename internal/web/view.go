@@ -985,7 +985,7 @@ func makeEventView(event Event) eventView {
 
 func presentEvent(event Event) EventPresentation {
 	label := eventTypeLabel(event.EventType)
-	if !isKnownEventType(event.EventType) || event.PayloadVersion != 1 {
+	if !isKnownEventVersion(event.EventType, event.PayloadVersion) {
 		return EventPresentation{State: "unknown", Label: label, Summary: "This event type or payload version is not supported.", Fields: []EventField{}}
 	}
 	decoded, err := domain.DecodePayload(domain.EventType(event.EventType), event.PayloadVersion, []byte(event.Payload))
@@ -1009,6 +1009,15 @@ func presentEvent(event Event) EventPresentation {
 		toLabel, _ := displayStatus(string(value.To))
 		presentation.Summary = fmt.Sprintf("%s → %s", fromLabel, toLabel)
 		presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Status", From: fromLabel, To: toLabel})
+		if value.Reason != nil {
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Reason", Value: *value.Reason, Multiline: true})
+		}
+	case domain.StatusChangedV2:
+		fromLabel, _ := displayStatus(string(value.From))
+		toLabel, _ := displayStatus(string(value.To))
+		presentation.Summary = fmt.Sprintf("%s → %s", fromLabel, toLabel)
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "change", Label: "Status", From: fromLabel, To: toLabel})
+		presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Start HEAD", Value: value.StartHead})
 		if value.Reason != nil {
 			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Reason", Value: *value.Reason, Multiline: true})
 		}
@@ -1047,6 +1056,21 @@ func presentEvent(event Event) EventPresentation {
 			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Kind", Value: commentKindLabel(*value.Kind)})
 		}
 		presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Comment", Value: value.Body, Multiline: true})
+	case domain.CompletionEvidenceV1:
+		if value.Kind == domain.EvidenceKindCommit {
+			presentation.Summary = "Completion commit recorded"
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Commit", Value: value.Commit})
+		} else {
+			presentation.Summary = "No-change evidence recorded"
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Reason", Value: string(value.Reason)})
+		}
+		if len(value.SupersedesSequences) > 0 {
+			sequences := make([]string, len(value.SupersedesSequences))
+			for index, sequence := range value.SupersedesSequences {
+				sequences[index] = strconv.FormatInt(sequence, 10)
+			}
+			presentation.Fields = append(presentation.Fields, EventField{Kind: "value", Label: "Supersedes", Value: strings.Join(sequences, ", ")})
+		}
 	}
 	return presentation
 }
@@ -1080,11 +1104,22 @@ func prettyRawJSON(payload string) string {
 func isKnownEventType(eventType string) bool {
 	switch domain.EventType(eventType) {
 	case domain.EventCreated, domain.EventStatusChanged, domain.EventAssigned, domain.EventEpicChanged,
-		domain.EventMetadataChanged, domain.EventDependencyAdded, domain.EventDependencyRemoved, domain.EventCommented:
+		domain.EventMetadataChanged, domain.EventDependencyAdded, domain.EventDependencyRemoved, domain.EventCommented,
+		domain.EventCompletionEvidenceRecorded:
 		return true
 	default:
 		return false
 	}
+}
+
+func isKnownEventVersion(eventType string, version int) bool {
+	if !isKnownEventType(eventType) {
+		return false
+	}
+	if eventType == string(domain.EventStatusChanged) {
+		return version == 1 || version == 2
+	}
+	return version == 1
 }
 
 func eventTypeLabel(eventType string) string {
@@ -1105,6 +1140,8 @@ func eventTypeLabel(eventType string) string {
 		return "Dependency removed"
 	case domain.EventCommented:
 		return "Comment added"
+	case domain.EventCompletionEvidenceRecorded:
+		return "Completion evidence recorded"
 	default:
 		return "Unknown event"
 	}

@@ -459,7 +459,7 @@ func doctorEventPayloads(tx *sql.Tx) (DoctorCheck, error) {
 		if err := rows.Scan(&eventType, &version, &payload); err != nil {
 			return DoctorCheck{}, fmt.Errorf("scan doctor event payload: %w", err)
 		}
-		if version != 1 || !knownDoctorEventType(domain.EventType(eventType)) {
+		if !knownDoctorEventVersion(domain.EventType(eventType), version) {
 			unknown++
 			continue
 		}
@@ -488,11 +488,19 @@ func knownDoctorEventType(eventType domain.EventType) bool {
 		domain.EventMetadataChanged,
 		domain.EventDependencyAdded,
 		domain.EventDependencyRemoved,
-		domain.EventCommented:
+		domain.EventCommented,
+		domain.EventCompletionEvidenceRecorded:
 		return true
 	default:
 		return false
 	}
+}
+
+func knownDoctorEventVersion(eventType domain.EventType, version int) bool {
+	if version == 1 && knownDoctorEventType(eventType) {
+		return true
+	}
+	return eventType == domain.EventStatusChanged && version == 2
 }
 
 func passOrFail(id string, issues int) DoctorCheck {

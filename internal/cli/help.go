@@ -404,6 +404,72 @@ func buildCommandRegistry() *commandRegistry {
 		),
 	)
 
+	evidence := group(
+		"evidence",
+		"完了に必要なコミットまたは無変更の証跡を記録、置換、表示する。",
+		leaf(
+			"add", "History", "現在の作業周期へコミット証跡を追加する。",
+			[]argumentDefinition{argument("backlog-id", "backlog identifier", "BL-<positive integer> or positive integer", true, false)},
+			[]optionDefinition{
+				requiredOption(stringOption("commit", "full-hash", "complete commit hash", "required")),
+				stringOption("actor", "name", "event actor", "environment or OS user"),
+				int64Option("if-version", "n", "expected current version", "unspecified"),
+			},
+			[]string{"The commit must be a complete local commit strictly after the current work-cycle start and reachable from HEAD."},
+			"Writes one completion_evidence_recorded event. A path-overlap warning, when present, is sent to stderr after successful output.",
+			[]string{"table", "json"},
+			[]string{"backlog evidence add BL-1 --commit 0123456789abcdef0123456789abcdef01234567 --actor root"},
+			databaseWriter,
+			[]string{"format", "json"},
+			runEvidenceCommand,
+		),
+		leaf(
+			"none", "History", "変更のない作業周期の証跡を記録する。",
+			[]argumentDefinition{argument("backlog-id", "backlog identifier", "BL-<positive integer> or positive integer", true, false)},
+			[]optionDefinition{
+				requiredOption(allowed(stringOption("reason", "read_only|qa", "reason for no repository change", "required"), "read_only", "qa")),
+				stringOption("actor", "name", "event actor", "environment or OS user"),
+				int64Option("if-version", "n", "expected current version", "unspecified"),
+			},
+			[]string{"Only read_only or qa is accepted. HEAD must equal start_head and the worktree must be clean."},
+			"Writes one completion_evidence_recorded event after verifying a clean worktree; no Git details are stored.",
+			[]string{"table", "json"},
+			[]string{"backlog evidence none BL-1 --reason read_only --actor worker"},
+			databaseWriter,
+			[]string{"format", "json"},
+			runEvidenceCommand,
+		),
+		leaf(
+			"replace", "History", "現在有効な証跡を新しいコミットで置換する。",
+			[]argumentDefinition{argument("backlog-id", "backlog identifier", "BL-<positive integer> or positive integer", true, false)},
+			[]optionDefinition{
+				requiredOption(stringOption("commit", "full-hash", "replacement complete commit hash", "required")),
+				requiredOption(repeatedStringOption("supersedes", "event-sequence", "current evidence event sequence to supersede")),
+				stringOption("actor", "name", "event actor", "environment or OS user"),
+				int64Option("if-version", "n", "expected current version", "unspecified"),
+			},
+			[]string{"Each --supersedes value must identify a current active evidence event in this work cycle, in ascending order. Done items may replace commit evidence only."},
+			"Appends one replacement completion_evidence_recorded event; prior evidence remains in the immutable history.",
+			[]string{"table", "json"},
+			[]string{"backlog evidence replace BL-1 --supersedes 7 --commit 0123456789abcdef0123456789abcdef01234567 --actor root"},
+			databaseWriter,
+			[]string{"format", "json"},
+			runEvidenceCommand,
+		),
+		leaf(
+			"list", "History", "保存済みの完了証跡を一覧表示する。",
+			[]argumentDefinition{argument("backlog-id", "backlog identifier", "BL-<positive integer> or positive integer", true, false)},
+			[]optionDefinition{boolOption("all", "include superseded evidence")},
+			[]string{"The default list contains current active evidence only. Listing never invokes Git or re-emits overlap warnings."},
+			"Reads saved evidence events only; --all includes superseded history and no Git-derived commit details.",
+			[]string{"table", "json"},
+			[]string{"backlog evidence list BL-1 --all"},
+			databaseWriter,
+			[]string{"format", "json"},
+			runEvidenceCommand,
+		),
+	)
+
 	root := group(
 		"",
 		"ローカルバックログCLIのヘルプを表示して実行する。",
@@ -627,6 +693,7 @@ func buildCommandRegistry() *commandRegistry {
 			runLifecycleCommand,
 		),
 		dependencies,
+		evidence,
 		leaf(
 			"comment", "History", "プレーンテキストのコメントイベントを追加する。",
 			[]argumentDefinition{

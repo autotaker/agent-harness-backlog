@@ -16,6 +16,7 @@ import (
 
 	"github.com/autotaker/agent-harness-backlog/internal/app"
 	"github.com/autotaker/agent-harness-backlog/internal/domain"
+	gitboundary "github.com/autotaker/agent-harness-backlog/internal/git"
 	"github.com/autotaker/agent-harness-backlog/internal/output"
 	"github.com/autotaker/agent-harness-backlog/internal/store/sqlite"
 	"github.com/autotaker/agent-harness-backlog/internal/web"
@@ -818,6 +819,100 @@ func runEvents(ctx context.Context, service *app.Service, args []string, cfg con
 	return writeEvents(stdout, cfg, events)
 }
 
+func runEvidence(ctx context.Context, service *app.Service, args []string, cfg config, stdout, stderr io.Writer) error {
+	if len(args) < 1 {
+		return exit(2, errors.New("evidence requires add, none, replace, or list"))
+	}
+	command := args[0]
+	if len(args) < 2 {
+		return exit(2, fmt.Errorf("evidence %s requires a backlog id", command))
+	}
+	id, err := parseID(args[1], "BL-")
+	if err != nil {
+		return exit(2, err)
+	}
+	if command == "list" {
+		fs := newFlagSet("evidence list", cfg)
+		all := fs.Bool("all")
+		if err := fs.Parse(args[2:]); err != nil {
+			return exit(2, err)
+		}
+		if fs.NArg() != 0 {
+			return exit(2, errors.New("evidence list accepts no positional arguments"))
+		}
+		records, err := service.ListEvidence(ctx, id, *all)
+		if err != nil {
+			return classify(err)
+		}
+		return writeEvidenceRecords(stdout, cfg, records)
+	}
+	if command != "add" && command != "none" && command != "replace" {
+		return exit(2, fmt.Errorf("unknown evidence command %q", command))
+	}
+	fs := newFlagSet("evidence "+command, cfg)
+	var commit, reason *string
+	if command != "none" {
+		commit = fs.String("commit")
+	}
+	if command == "none" {
+		reason = fs.String("reason")
+	}
+	actor := fs.String("actor")
+	version := fs.Int64("if-version")
+	supersedes := fs.Multi("supersedes")
+	if err := fs.Parse(args[2:]); err != nil {
+		return exit(2, err)
+	}
+	if fs.NArg() != 0 {
+		return exit(2, fmt.Errorf("evidence %s accepts no positional arguments after the id", command))
+	}
+	resolved, err := resolveActor(*actor)
+	if err != nil {
+		return exit(2, err)
+	}
+	var sequences []int64
+	if supersedes != nil {
+		for _, value := range supersedes.values {
+			sequence, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil || sequence < 1 {
+				return exit(2, fmt.Errorf("--supersedes: invalid event sequence %q", value))
+			}
+			sequences = append(sequences, sequence)
+		}
+	}
+	var ver *int64
+	if *version > 0 {
+		ver = version
+	}
+	commitValue, reasonValue := "", ""
+	if commit != nil {
+		commitValue = *commit
+	}
+	if reason != nil {
+		reasonValue = *reason
+	}
+	input := app.EvidenceInput{BacklogID: id, Actor: resolved, Commit: commitValue, Reason: domain.EvidenceReason(reasonValue), SupersedesSequences: sequences, IfVersion: ver}
+	var result app.EvidenceMutationResult
+	switch command {
+	case "add":
+		result, err = service.AddEvidence(ctx, input)
+	case "none":
+		result, err = service.NoneEvidence(ctx, input)
+	case "replace":
+		result, err = service.ReplaceEvidence(ctx, input)
+	}
+	if err != nil {
+		return classify(err)
+	}
+	if err := writeMutation(stdout, cfg, result.MutationResult); err != nil {
+		return exit(6, err)
+	}
+	if err := writeEvidenceWarning(stderr, cfg, result.Warning); err != nil {
+		return exit(6, err)
+	}
+	return nil
+}
+
 func runQuery(ctx context.Context, args []string, cfg config, stdout, stderr io.Writer) error {
 	fs := newFlagSet("query", cfg)
 	format := fs.String("format")
@@ -1100,10 +1195,16 @@ func classify(err error) error {
 		}
 		return exit(2, err)
 	}
+	if errors.Is(err, gitboundary.ErrInvalidHash) {
+		return exit(2, err)
+	}
+	if errors.Is(err, gitboundary.ErrCommitNotFound) || errors.Is(err, app.ErrEvidenceNotFound) {
+		return exit(3, err)
+	}
 	if errors.Is(err, sqlite.ErrVersionConflict) || errors.Is(err, domain.ErrAssigneeConflict) {
 		return exit(4, err)
 	}
-	if errors.Is(err, domain.ErrInvalidTransition) || errors.Is(err, domain.ErrDependenciesUnsatisfied) || errors.Is(err, domain.ErrDependencyCycle) || errors.Is(err, domain.ErrSelfDependency) || errors.Is(err, domain.ErrCrossEpicDependency) || errors.Is(err, domain.ErrCancelledDependency) {
+	if errors.Is(err, domain.ErrInvalidTransition) || errors.Is(err, domain.ErrDependenciesUnsatisfied) || errors.Is(err, domain.ErrDependencyCycle) || errors.Is(err, domain.ErrSelfDependency) || errors.Is(err, domain.ErrCrossEpicDependency) || errors.Is(err, domain.ErrCancelledDependency) || errors.Is(err, app.ErrStartHeadUnavailable) || errors.Is(err, app.ErrCommitEvidenceRequired) || errors.Is(err, app.ErrEvidenceKindConflict) || errors.Is(err, app.ErrNoneEvidenceInvalid) || errors.Is(err, gitboundary.ErrBeforeStart) || errors.Is(err, gitboundary.ErrNotReachable) {
 		return exit(5, err)
 	}
 	return exit(6, err)
@@ -1279,6 +1380,10 @@ func runCommentCommand(execution *commandExecution, args []string) error {
 
 func runEventsCommand(execution *commandExecution, args []string) error {
 	return runEvents(execution.ctx, execution.service, args, execution.cfg, execution.stdout)
+}
+
+func runEvidenceCommand(execution *commandExecution, args []string) error {
+	return runEvidence(execution.ctx, execution.service, append([]string{execution.command.name}, args...), execution.cfg, execution.stdout, execution.stderr)
 }
 
 func runQueryCommand(execution *commandExecution, args []string) error {
@@ -1485,6 +1590,61 @@ func writeEvents(w io.Writer, c config, es []domain.Event) error {
 		}
 	}
 	return nil
+}
+
+type evidenceView struct {
+	ID         int64                 `json:"id"`
+	BacklogID  int64                 `json:"backlog_id"`
+	Sequence   int64                 `json:"sequence"`
+	Kind       domain.EvidenceKind   `json:"kind"`
+	Commit     string                `json:"commit,omitempty"`
+	Reason     domain.EvidenceReason `json:"reason,omitempty"`
+	Actor      string                `json:"actor"`
+	OccurredAt string                `json:"occurred_at"`
+	Superseded bool                  `json:"superseded"`
+}
+
+func toEvidence(record app.EvidenceRecord) evidenceView {
+	return evidenceView{ID: record.ID, BacklogID: record.BacklogID, Sequence: record.Sequence, Kind: record.Kind, Commit: record.Commit, Reason: record.Reason, Actor: record.Actor, OccurredAt: timeString(record.OccurredAt), Superseded: record.Superseded}
+}
+
+func writeEvidenceRecords(w io.Writer, c config, records []app.EvidenceRecord) error {
+	if c.format == output.FormatJSON {
+		views := make([]evidenceView, len(records))
+		for index, record := range records {
+			views[index] = toEvidence(record)
+		}
+		return output.WriteJSONValue(w, views)
+	}
+	if _, err := fmt.Fprintln(w, "ID\tBACKLOG\tSEQUENCE\tKIND\tVALUE\tACTOR\tOCCURRED\tSUPERSEDED"); err != nil {
+		return err
+	}
+	for _, record := range records {
+		value := string(record.Reason)
+		if record.Kind == domain.EvidenceKindCommit {
+			value = record.Commit
+		}
+		if _, err := fmt.Fprintf(w, "%d\tBL-%d\t%d\t%s\t%s\t%s\t%s\t%t\n", record.ID, record.BacklogID, record.Sequence, record.Kind, value, record.Actor, timeString(record.OccurredAt), record.Superseded); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeEvidenceWarning(w io.Writer, c config, warning *app.EvidenceWarning) error {
+	if warning == nil {
+		return nil
+	}
+	paths, err := json.Marshal(warning.Paths)
+	if err != nil {
+		return err
+	}
+	if c.format == output.FormatJSON {
+		_, err = fmt.Fprintf(w, "{\"code\":\"UNCOMMITTED_PATH_OVERLAP\",\"commit\":%q,\"paths\":%s}\n", warning.Commit, paths)
+		return err
+	}
+	_, err = fmt.Fprintf(w, "UNCOMMITTED_PATH_OVERLAP commit=%s paths=%s\n", warning.Commit, paths)
+	return err
 }
 func writeDependencies(w io.Writer, c config, ds []domain.Dependency) error {
 	if c.format == output.FormatJSON {

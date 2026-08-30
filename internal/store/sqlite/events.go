@@ -65,7 +65,31 @@ func (s *Store) ListEvents(ctx context.Context, filter EventFilter) ([]domain.Ev
 
 // ListEventsForBacklog returns one Backlog's events by sequence.
 func (s *Store) ListEventsForBacklog(ctx context.Context, backlogID int64) ([]domain.Event, error) {
-	return s.ListEvents(ctx, EventFilter{BacklogID: &backlogID})
+	if s == nil || s.db == nil {
+		return nil, errors.New("store is nil")
+	}
+	if err := domain.ValidateID("backlog_id", backlogID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, backlog_id, epic_id, backlog_title, sequence, event_type, payload_version, actor, occurred_at, payload FROM v_backlog_events WHERE backlog_id = ? ORDER BY sequence ASC`, backlogID)
+	if err != nil {
+		return nil, fmt.Errorf("list backlog events: %w", err)
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}
+
+// ListEventsForBacklog returns one Backlog's events by sequence inside a write transaction.
+func (tx *Tx) ListEventsForBacklog(ctx context.Context, backlogID int64) ([]domain.Event, error) {
+	if err := domain.ValidateID("backlog_id", backlogID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, backlog_id, epic_id, backlog_title, sequence, event_type, payload_version, actor, occurred_at, payload FROM v_backlog_events WHERE backlog_id = ? ORDER BY sequence ASC`, backlogID)
+	if err != nil {
+		return nil, fmt.Errorf("list backlog events: %w", err)
+	}
+	defer rows.Close()
+	return scanEvents(rows)
 }
 
 func buildEventQuery(filter EventFilter) (string, []any, error) {
