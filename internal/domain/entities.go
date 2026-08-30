@@ -144,6 +144,3 @@ func (b Backlog) ValidateForCreate() error {
 	}
 	return nil
 }
-
-// IsTerminal reports whether the Backlog is in a terminal lifecycle state.
-func (b Backlog) IsTerminal() bool { return b.Status.IsTerminal() }

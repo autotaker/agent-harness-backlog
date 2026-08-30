@@ -43,7 +43,7 @@ type rowReader struct {
 
 func newRowReader(rows Rows) (*rowReader, error) {
 	if rows == nil {
-		return nil, errors.New("output: nil rows")
+		panic("output: nil rows")
 	}
 
 	columns, err := rows.Columns()
@@ -112,7 +112,7 @@ func (r *rowReader) err() error {
 
 func withRows(rows Rows, fn func(*rowReader) error) (err error) {
 	if rows == nil {
-		return errors.New("output: nil rows")
+		panic("output: nil rows")
 	}
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil && err == nil {

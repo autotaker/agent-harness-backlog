@@ -107,6 +107,13 @@ type indexView struct {
 	Error         string
 }
 
+type indexData struct {
+	Epics    EpicPage
+	Kanban   map[string]BacklogPage
+	List     BacklogPage
+	Timeline EventPage
+}
+
 type columnView struct {
 	Status string
 	Label  string
@@ -200,6 +207,7 @@ type dependencyView struct {
 type detailView struct {
 	PageTitle           string
 	BackURL             string
+	ReloadURL           string
 	Backlog             backlogView
 	Dependencies        []dependencyView
 	ReverseDependencies []dependencyView
@@ -207,9 +215,6 @@ type detailView struct {
 	Comments            []eventView
 	EventView           string
 	EventModeURLs       eventModeURLs
-	ShowRawPayload      bool
-	RawPayloadURL       string
-	HideRawPayloadURL   string
 	CLICommand          string
 }
 
@@ -260,17 +265,26 @@ func (s *Server) loadEpicsView(ctx context.Context, query EpicQuery) (epicsView,
 	if err != nil {
 		return epicsView{}, err
 	}
-	cards := make([]epicCardView, 0, len(page.Items))
+	children := make(map[int64]BacklogPage, len(page.Items))
 	for _, epic := range page.Items {
 		id := epic.ID
-		children, childErr := s.provider.ListBacklogs(ctx, BacklogQuery{
+		childPage, childErr := s.provider.ListBacklogs(ctx, BacklogQuery{
 			PageQuery: PageQuery{Limit: epicChildFetchLimit},
 			EpicID:    &id,
 		})
 		if childErr != nil {
 			return epicsView{}, childErr
 		}
-		items := append([]Backlog(nil), children.Items...)
+		children[id] = childPage
+	}
+	return makeEpicsView(query, page, children), nil
+}
+
+func makeEpicsView(query EpicQuery, page EpicPage, children map[int64]BacklogPage) epicsView {
+	cards := make([]epicCardView, 0, len(page.Items))
+	for _, epic := range page.Items {
+		childPage := children[epic.ID]
+		items := append([]Backlog(nil), childPage.Items...)
 		sort.SliceStable(items, func(i, j int) bool {
 			rankI := statusRank(items[i].Status)
 			rankJ := statusRank(items[j].Status)
@@ -279,7 +293,7 @@ func (s *Server) loadEpicsView(ctx context.Context, query EpicQuery) (epicsView,
 			}
 			return items[i].ID < items[j].ID
 		})
-		hasMore := len(items) > epicPageLimit || children.NextCursor != ""
+		hasMore := len(items) > epicPageLimit || childPage.NextCursor != ""
 		if len(items) > epicPageLimit {
 			items = items[:epicPageLimit]
 		}
@@ -303,7 +317,7 @@ func (s *Server) loadEpicsView(ctx context.Context, query EpicQuery) (epicsView,
 		Cards:     cards,
 		Page:      makeEpicsPageLinks(query.Search, query.Cursor, page.NextCursor),
 		ReloadURL: makeEpicsURL(query.Search, query.Cursor),
-	}, nil
+	}
 }
 
 func makeEpicBacklogViews(backlogs []Backlog) []epicBacklogView {
@@ -364,21 +378,9 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 	if err != nil {
 		return indexView{}, err
 	}
-	view := indexView{
-		ActiveView:    filters.View,
-		EventView:     filters.EventView,
-		Filters:       makeFilterView(filters),
-		ViewURLs:      makeViewURLs(filters),
-		EventModeURLs: makeEventModeURLs(filters),
-		ReloadURL:     makeQueryURL(filters, ""),
-		HasFilters:    filters.hasFilters(),
-		Epics:         makeEpicOptions(epicPage.Items),
-		Assignees:     []string{},
-		EventTypes:    []string{},
-		Columns:       []columnView{},
-		Backlogs:      []backlogView{},
-		Events:        []eventView{},
-		EventGroups:   []eventGroupView{},
+	data := indexData{
+		Epics:  epicPage,
+		Kanban: make(map[string]BacklogPage, len(dashboardStatuses)),
 	}
 
 	switch filters.View {
@@ -398,16 +400,8 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 			if listErr != nil {
 				return indexView{}, listErr
 			}
-			view.Columns = append(view.Columns, columnView{
-				Status: status.Value,
-				Label:  status.Label,
-				Items:  makeBacklogViews(page.Items),
-				Page:   makeColumnPageLinks(filters, status.Value, page.NextCursor),
-				Anchor: "kanban-" + status.Value,
-			})
-			view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
+			data.Kanban[status.Value] = page
 		}
-		view.LastUpdated = latestUpdateFromViews(view.Columns)
 	case "list":
 		page, listErr := s.provider.ListBacklogs(ctx, BacklogQuery{
 			PageQuery: PageQuery{Limit: listPageLimit, Cursor: filters.List},
@@ -419,11 +413,7 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 		if listErr != nil {
 			return indexView{}, listErr
 		}
-		view.Backlogs = makeBacklogViews(page.Items)
-		sortBacklogsForList(view.Backlogs)
-		view.ListPage = makeListPageLinks(filters, page.NextCursor)
-		view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
-		view.LastUpdated = latestUpdate(page.Items, nil)
+		data.List = page
 	case "timeline":
 		page, eventErr := s.provider.ListEvents(ctx, EventQuery{
 			PageQuery: PageQuery{Limit: timelinePageLimit, Cursor: filters.Timeline},
@@ -439,6 +429,57 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 		if eventErr != nil {
 			return indexView{}, eventErr
 		}
+		data.Timeline = page
+	}
+
+	return makeIndexView(filters, data), nil
+}
+
+func makeIndexView(filters indexFilters, data indexData) indexView {
+	view := indexView{
+		ActiveView:    filters.View,
+		EventView:     filters.EventView,
+		Filters:       makeFilterView(filters),
+		ViewURLs:      makeViewURLs(filters),
+		EventModeURLs: makeEventModeURLs(filters),
+		ReloadURL:     makeQueryURL(filters, ""),
+		HasFilters:    filters.hasFilters(),
+		Epics:         makeEpicOptions(data.Epics.Items),
+		Assignees:     []string{},
+		EventTypes:    []string{},
+		Columns:       []columnView{},
+		Backlogs:      []backlogView{},
+		Events:        []eventView{},
+		EventGroups:   []eventGroupView{},
+	}
+
+	switch filters.View {
+	case "kanban":
+		statuses := dashboardStatuses
+		if filters.Status != "" {
+			statuses = []statusOption{statusOptionFor(filters.Status)}
+		}
+		for _, status := range statuses {
+			page := data.Kanban[status.Value]
+			view.Columns = append(view.Columns, columnView{
+				Status: status.Value,
+				Label:  status.Label,
+				Items:  makeBacklogViews(page.Items),
+				Page:   makeColumnPageLinks(filters, status.Value, page.NextCursor),
+				Anchor: "kanban-" + status.Value,
+			})
+			view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
+		}
+		view.LastUpdated = latestUpdateFromViews(view.Columns)
+	case "list":
+		page := data.List
+		view.Backlogs = makeBacklogViews(page.Items)
+		sortBacklogsForList(view.Backlogs)
+		view.ListPage = makeListPageLinks(filters, page.NextCursor)
+		view.Assignees = appendUniqueAssignees(view.Assignees, page.Items)
+		view.LastUpdated = latestUpdate(page.Items, nil)
+	case "timeline":
+		page := data.Timeline
 		view.Events = makeEventViews(page.Items)
 		view.EventGroups = makeEventGroups(view.Events, filters.Order)
 		view.EventTypes = makeEventTypes(page.Items)
@@ -446,7 +487,7 @@ func (s *Server) loadIndex(ctx context.Context, filters indexFilters) (indexView
 		view.LastUpdated = latestUpdate(nil, page.Items)
 	}
 
-	return view, nil
+	return view
 }
 
 func emptyIndexView(filters indexFilters) indexView {
@@ -515,9 +556,6 @@ func parseEventView(values url.Values) string {
 	view := values.Get("event_view")
 	if view == "rich" || view == "json" {
 		return view
-	}
-	if raw := values.Get("raw"); raw == "1" || raw == "true" {
-		return "json"
 	}
 	return "rich"
 }
@@ -945,53 +983,6 @@ func makeEventView(event Event) eventView {
 	}
 }
 
-func normalizeEvents(events []Event) []Event {
-	items := make([]Event, 0, len(events))
-	for _, event := range events {
-		event.Presentation = presentEvent(event)
-		event.PayloadSummary = event.Presentation.Summary
-		if event.Comment == "" {
-			for _, field := range event.Presentation.Fields {
-				if field.Label == "Comment" {
-					event.Comment = field.Value
-					break
-				}
-			}
-		}
-		event.OccurredAt = normalizeTimestamp(event.OccurredAt)
-		items = append(items, event)
-	}
-	return items
-}
-
-func normalizeEpics(epics []Epic) []Epic {
-	items := make([]Epic, 0, len(epics))
-	for _, epic := range epics {
-		epic.CreatedAt = normalizeTimestamp(epic.CreatedAt)
-		epic.UpdatedAt = normalizeTimestamp(epic.UpdatedAt)
-		items = append(items, epic)
-	}
-	return items
-}
-
-func normalizeBacklogs(backlogs []Backlog) []Backlog {
-	items := make([]Backlog, 0, len(backlogs))
-	for _, backlog := range backlogs {
-		items = append(items, normalizeBacklog(backlog))
-	}
-	return items
-}
-
-func normalizeBacklog(backlog Backlog) Backlog {
-	backlog.CreatedAt = normalizeTimestamp(backlog.CreatedAt)
-	backlog.UpdatedAt = normalizeTimestamp(backlog.UpdatedAt)
-	if backlog.ClosedAt != nil {
-		value := normalizeTimestamp(*backlog.ClosedAt)
-		backlog.ClosedAt = &value
-	}
-	return backlog
-}
-
 func presentEvent(event Event) EventPresentation {
 	label := eventTypeLabel(event.EventType)
 	if !isKnownEventType(event.EventType) || event.PayloadVersion != 1 {
@@ -1060,8 +1051,8 @@ func presentEvent(event Event) EventPresentation {
 	return presentation
 }
 
-// PresentEvent returns the fixed-schema presentation used by the JSON API and
-// HTML rich view. It never includes the raw payload in the summary.
+// PresentEvent returns the fixed-schema presentation used by the JSON display
+// and HTML rich view. It never includes the raw payload in the summary.
 func PresentEvent(event Event) EventPresentation {
 	return presentEvent(event)
 }
@@ -1197,6 +1188,7 @@ func makeDetailView(detail BacklogDetail, selectedEventView string) detailView {
 	return detailView{
 		PageTitle:           fmt.Sprintf("%s - Agent Backlog", backlog.DisplayID),
 		BackURL:             "/",
+		ReloadURL:           fmt.Sprintf("/backlogs/%d?event_view=%s", detail.ID, selectedEventView),
 		Backlog:             backlog,
 		Dependencies:        dependencies,
 		ReverseDependencies: reverseDependencies,
@@ -1204,9 +1196,6 @@ func makeDetailView(detail BacklogDetail, selectedEventView string) detailView {
 		Comments:            comments,
 		EventView:           selectedEventView,
 		EventModeURLs:       eventModeURLs{Rich: richURL, JSON: jsonURL},
-		ShowRawPayload:      selectedEventView == "json",
-		RawPayloadURL:       jsonURL,
-		HideRawPayloadURL:   richURL,
 		CLICommand:          fmt.Sprintf("backlog show %s", backlog.DisplayID),
 	}
 }
@@ -1262,14 +1251,6 @@ func parseTime(value string) (time.Time, bool) {
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, value)
 	return parsed, err == nil
-}
-
-func normalizeTimestamp(value string) string {
-	parsed, ok := parseTime(strings.TrimSpace(value))
-	if !ok {
-		return value
-	}
-	return parsed.UTC().Format(time.RFC3339Nano)
 }
 
 func latestUpdate(backlogs []Backlog, events []Event) timeView {

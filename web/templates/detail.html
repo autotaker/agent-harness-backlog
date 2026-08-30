@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <main id="main-content" class="page-container detail-page" data-page="detail" data-api-refresh="/api/v1/backlogs/{{.Backlog.ID}}">
+    <main id="main-content" class="page-container detail-page" data-page="detail">
       <p class="breadcrumb"><a href="{{.BackURL}}">Back to backlog overview</a></p>
       <header class="page-heading">
         <div>
@@ -31,7 +31,7 @@
         <div class="page-actions">
           <span class="status-badge {{.Backlog.StatusClass}}">{{.Backlog.StatusLabel}}</span>
           <span class="availability {{.Backlog.AvailabilityClass}}">{{.Backlog.AvailabilityLabel}}</span>
-          <button type="button" class="button button--secondary" data-reload>{{template "icon-refresh" .}} <span>Reload</span></button>
+          <a class="button button--secondary" href="{{.ReloadURL}}">{{template "icon-refresh" .}} <span>Reload</span></a>
         </div>
       </header>
 
@@ -144,7 +144,6 @@
         <pre><code>{{.CLICommand}}</code></pre>
       </section>
 
-      <p class="client-status" data-client-status role="status" aria-live="polite"></p>
     </main>
   </body>
 </html>

@@ -86,15 +86,6 @@ func OpenReadOnly(path string) (*Store, error) {
 	return store, nil
 }
 
-// New wraps an existing database handle. It is useful when an application owns
-// connection setup itself; the handle is treated as a writer.
-func New(db *sql.DB) (*Store, error) {
-	if db == nil {
-		return nil, errors.New("database handle is nil")
-	}
-	return &Store{db: db}, nil
-}
-
 // DB returns the underlying database handle for narrowly scoped read operations.
 func (s *Store) DB() *sql.DB {
 	if s == nil {
@@ -111,26 +102,9 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// ReadOnly reports whether the store was opened as a read-only connection.
-func (s *Store) ReadOnly() bool { return s != nil && s.readOnly }
-
-// Path returns the normalized filesystem path used to open the store.
-func (s *Store) Path() string {
-	if s == nil {
-		return ""
-	}
-	return s.path
-}
-
 // Migrate applies embedded migrations to a writer store.
 func (s *Store) Migrate(ctx context.Context) error {
-	if s == nil || s.db == nil {
-		return errors.New("store is nil")
-	}
-	if s.readOnly {
-		return errors.New("cannot migrate a read-only store")
-	}
-	return migrate.Run(ctx, s.db)
+	return migrate.Run(ctx, s.requireWriter())
 }
 
 func (s *Store) configureWriter(ctx context.Context) error {
@@ -162,16 +136,11 @@ func (s *Store) configureReader(ctx context.Context) error {
 
 // WithWriteTx executes fn in a BEGIN IMMEDIATE transaction and rolls back on error.
 func (s *Store) WithWriteTx(ctx context.Context, fn func(*Tx) error) error {
-	if s == nil || s.db == nil {
-		return errors.New("store is nil")
-	}
-	if s.readOnly {
-		return errors.New("cannot write through a read-only store")
-	}
+	db := s.requireWriter()
 	if fn == nil {
-		return errors.New("transaction callback is nil")
+		panic("sqlite: transaction callback is nil")
 	}
-	conn, err := s.db.Conn(ctx)
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire SQLite connection: %w", err)
 	}
@@ -199,29 +168,56 @@ type Tx struct {
 }
 
 func (tx *Tx) commit(ctx context.Context) error {
-	_, err := tx.conn.ExecContext(ctx, "COMMIT")
+	_, err := tx.connection().ExecContext(ctx, "COMMIT")
 	return err
 }
 
 func (tx *Tx) rollback(ctx context.Context) error {
-	_, err := tx.conn.ExecContext(ctx, "ROLLBACK")
+	_, err := tx.connection().ExecContext(ctx, "ROLLBACK")
 	return err
 }
 
 // ExecContext executes a parameterized statement within the transaction.
 func (tx *Tx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if tx == nil || tx.conn == nil {
-		return nil, errors.New("transaction is nil")
-	}
-	return tx.conn.ExecContext(ctx, query, args...)
+	return tx.connection().ExecContext(ctx, query, args...)
 }
 
 // QueryRowContext executes a parameterized single-row query within the transaction.
 func (tx *Tx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return tx.conn.QueryRowContext(ctx, query, args...)
+	return tx.connection().QueryRowContext(ctx, query, args...)
 }
 
 // QueryContext executes a parameterized query within the transaction.
 func (tx *Tx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return tx.conn.QueryContext(ctx, query, args...)
+	return tx.connection().QueryContext(ctx, query, args...)
+}
+
+func (s *Store) requireDatabase() *sql.DB {
+	if s == nil || s.db == nil {
+		panic("sqlite: store handle is nil")
+	}
+	return s.db
+}
+
+func (s *Store) requireWriter() *sql.DB {
+	db := s.requireDatabase()
+	if s.readOnly {
+		panic("sqlite: writer operation on read-only store")
+	}
+	return db
+}
+
+func (s *Store) requireReader() *sql.DB {
+	db := s.requireDatabase()
+	if !s.readOnly {
+		panic("sqlite: reader operation on writer store")
+	}
+	return db
+}
+
+func (tx *Tx) connection() *sql.Conn {
+	if tx == nil || tx.conn == nil {
+		panic("sqlite: transaction connection is nil")
+	}
+	return tx.conn
 }

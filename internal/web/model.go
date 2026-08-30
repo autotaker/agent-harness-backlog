@@ -12,12 +12,8 @@ type ReadModel interface {
 	ListEpics(context.Context, EpicQuery) (EpicPage, error)
 	ListBacklogs(context.Context, BacklogQuery) (BacklogPage, error)
 	GetBacklog(context.Context, int64) (BacklogDetail, error)
-	ListDependencies(context.Context, int64, PageQuery) (DependencyPage, error)
 	ListEvents(context.Context, EventQuery) (EventPage, error)
 }
-
-// Provider is an alias for ReadModel kept as a concise name for adapters.
-type Provider = ReadModel
 
 // PageQuery contains the pagination controls shared by read-only endpoints.
 type PageQuery struct {
@@ -140,13 +136,6 @@ type EpicPage struct {
 type BacklogPage struct {
 	Items      []Backlog `json:"items"`
 	NextCursor string    `json:"next_cursor,omitempty"`
-}
-
-// DependencyPage is the result for one Backlog's dependency graph edges.
-type DependencyPage struct {
-	Dependencies        []Dependency `json:"dependencies"`
-	ReverseDependencies []Dependency `json:"reverse_dependencies"`
-	NextCursor          string       `json:"next_cursor,omitempty"`
 }
 
 // BacklogDetail is the complete read-only detail projection for one Backlog.

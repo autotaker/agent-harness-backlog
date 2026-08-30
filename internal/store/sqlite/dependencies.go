@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/autotaker/agent-harness-backlog/internal/domain"
 )
@@ -109,27 +107,6 @@ func (tx *Tx) HasAnyDependency(ctx context.Context, backlogID int64) (bool, erro
 	return true, nil
 }
 
-// DependencyIDs returns unfinished prerequisite IDs in stable order.
-func (tx *Tx) DependencyIDs(ctx context.Context, backlogID int64) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT d.depends_on_id FROM backlog_dependencies d JOIN backlogs dep ON dep.id = d.depends_on_id WHERE d.backlog_id = ? AND dep.status <> ? ORDER BY d.depends_on_id`, backlogID, domain.StatusDone)
-	if err != nil {
-		return nil, fmt.Errorf("list unfinished dependencies: %w", err)
-	}
-	defer rows.Close()
-	ids := make([]int64, 0)
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan unfinished dependency: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read unfinished dependencies: %w", err)
-	}
-	return ids, nil
-}
-
 // WouldCreateCycle checks reachability from dependsOnID to backlogID using the
 // transaction's latest graph state.
 func (tx *Tx) WouldCreateCycle(ctx context.Context, backlogID, dependsOnID int64) (bool, error) {
@@ -174,33 +151,4 @@ func scanDependencies(rows *sql.Rows) ([]domain.Dependency, error) {
 		return nil, fmt.Errorf("read dependencies: %w", err)
 	}
 	return result, nil
-}
-
-// ValidateDependencyInput validates the store-level fields before insertion.
-func ValidateDependencyInput(backlogID, dependsOnID int64, actor string, createdAt time.Time) error {
-	if err := domain.ValidateID("backlog_id", backlogID); err != nil {
-		return err
-	}
-	if err := domain.ValidateID("depends_on_id", dependsOnID); err != nil {
-		return err
-	}
-	if backlogID == dependsOnID {
-		return domain.ErrSelfDependency
-	}
-	if err := domain.ValidateActor("created_by", actor); err != nil {
-		return err
-	}
-	if createdAt.IsZero() {
-		return fmt.Errorf("%w: created_at is zero", domain.ErrInvalidInput)
-	}
-	return nil
-}
-
-// FormatDependencyIDs returns a compact stable representation for diagnostics.
-func FormatDependencyIDs(ids []int64) string {
-	parts := make([]string, 0, len(ids))
-	for _, id := range ids {
-		parts = append(parts, fmt.Sprint(id))
-	}
-	return strings.Join(parts, ",")
 }

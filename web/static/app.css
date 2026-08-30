@@ -426,7 +426,6 @@ pre {
 .timeline-events,
 .detail-events,
 .comments-list,
-.raw-events,
 .dependency-list {
   margin: 0;
   padding: 0;
@@ -436,8 +435,7 @@ pre {
 .backlog-cards > li,
 .timeline-events > li,
 .detail-events > li,
-.comments-list > li,
-.raw-events > li {
+.comments-list > li {
   margin-block: var(--space-3);
 }
 
@@ -495,8 +493,7 @@ pre {
 
 .backlog-card__epic,
 .event-card__actor,
-.muted,
-.empty-message {
+.muted {
   color: var(--color-muted);
 }
 
@@ -663,17 +660,10 @@ pre {
 }
 
 .event-summary,
-.event-comment,
 .long-text p,
 .comment-card p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.event-comment {
-  margin-block-start: var(--space-2) !important;
-  padding-inline-start: var(--space-3);
-  border-inline-start: 0.2rem solid var(--color-border-strong);
 }
 
 .table-scroll {
@@ -714,13 +704,6 @@ tbody tr:focus-within {
   outline-offset: -0.125rem;
 }
 
-.client-status {
-  min-block-size: 1.5rem;
-  margin-block: var(--space-4) var(--space-7);
-  color: var(--color-muted);
-  font-size: 0.9rem;
-}
-
 .breadcrumb {
   margin-block: var(--space-5) 0;
 }
@@ -759,17 +742,6 @@ tbody tr:focus-within {
 
 .dependency-list li:last-child {
   border-block-end: 0;
-}
-
-.raw-events > li {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.raw-events h3 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 400;
 }
 
 .error-page {

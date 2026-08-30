@@ -145,6 +145,28 @@ func TestWriteRejectsDuplicateColumnsBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestWriteReturnsColumnsProviderError(t *testing.T) {
+	want := errors.New("columns provider failed")
+	rows := newFakeRows([]string{"id"})
+	rows.columnsErr = want
+
+	err := WriteJSON(io.Discard, rows)
+	if !errors.Is(err, want) {
+		t.Fatalf("WriteJSON() error = %v, want columns provider error", err)
+	}
+}
+
+func TestWriteReturnsScanProviderError(t *testing.T) {
+	want := errors.New("scan provider failed")
+	rows := newFakeRows([]string{"id"}, []any{int64(1)})
+	rows.scanErr = want
+
+	err := WriteJSON(io.Discard, rows)
+	if !errors.Is(err, want) {
+		t.Fatalf("WriteJSON() error = %v, want scan provider error", err)
+	}
+}
+
 func TestWriteJSONPropagatesRowErrorWithoutClosingAsSuccess(t *testing.T) {
 	rows := newFakeRows([]string{"id"}, []any{int64(1)})
 	rows.rowsErr = errors.New("context canceled")
@@ -213,17 +235,30 @@ func TestWriteRejectsUnknownFormat(t *testing.T) {
 	}
 }
 
+func TestWritePanicsForNilRows(t *testing.T) {
+	assertOutputPanics(t, func() {
+		_ = WriteJSON(io.Discard, nil)
+	})
+}
+
+func TestWriteJSONObjectPanicsForColumnValueMismatch(t *testing.T) {
+	assertOutputPanics(t, func() {
+		_ = writeJSONObject(io.Discard, []string{"id"}, nil)
+	})
+}
+
 type fakeRows struct {
 	columns  []string
 	data     [][]any
 	position int
 	current  int
 
-	nextCalls int
-	rowsErr   error
-	scanErr   error
-	closeErr  error
-	closed    bool
+	nextCalls  int
+	rowsErr    error
+	scanErr    error
+	columnsErr error
+	closeErr   error
+	closed     bool
 }
 
 func newFakeRows(columns []string, data ...[]any) *fakeRows {
@@ -231,7 +266,7 @@ func newFakeRows(columns []string, data ...[]any) *fakeRows {
 }
 
 func (r *fakeRows) Columns() ([]string, error) {
-	return append([]string(nil), r.columns...), nil
+	return append([]string(nil), r.columns...), r.columnsErr
 }
 
 func (r *fakeRows) Next() bool {
@@ -271,6 +306,16 @@ func (r *fakeRows) Err() error {
 func (r *fakeRows) Close() error {
 	r.closed = true
 	return r.closeErr
+}
+
+func assertOutputPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("function did not panic")
+		}
+	}()
+	fn()
 }
 
 type failWriter struct {

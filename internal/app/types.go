@@ -18,14 +18,14 @@ type Service struct {
 
 // New constructs an application service with an injectable UTC clock.
 func New(store *sqlite.Store, clock Clock) *Service {
+	if store == nil {
+		panic("application store is nil")
+	}
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &Service{Store: store, Now: clock}
 }
-
-// NewService is an explicit alias for New for adapter readability.
-func NewService(store *sqlite.Store, clock Clock) *Service { return New(store, clock) }
 
 // CreateEpicInput contains Epic creation fields.
 type CreateEpicInput struct {

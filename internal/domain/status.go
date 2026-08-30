@@ -53,9 +53,6 @@ func (s Status) Validate() error {
 // IsTerminal reports whether the status has a closed_at timestamp.
 func (s Status) IsTerminal() bool { return s == StatusDone || s == StatusCancelled }
 
-// IsActive reports whether the Backlog can be worked on or released.
-func (s Status) IsActive() bool { return s == StatusOpen || s == StatusInProgress }
-
 // Transition returns the target status for an allowed lifecycle action.
 func (s Status) Transition(action LifecycleAction) (Status, error) {
 	var next Status
@@ -81,27 +78,10 @@ func (s Status) Transition(action LifecycleAction) (Status, error) {
 			next = StatusOpen
 		}
 	default:
-		return "", ErrInvalidTransition
+		panic("unknown lifecycle action")
 	}
 	if next == "" {
 		return "", ErrInvalidTransition
 	}
 	return next, nil
-}
-
-// CanStart reports whether an open Backlog with the supplied unsatisfied count may start.
-func (s Status) CanStart(unsatisfiedDependencies int) bool {
-	return s == StatusOpen && unsatisfiedDependencies == 0
-}
-
-// DerivedAvailability computes the read-only availability value for a Backlog.
-func DerivedAvailability(status Status, unsatisfiedDependencies int) *Availability {
-	if status != StatusOpen {
-		return nil
-	}
-	availability := AvailabilityActionable
-	if unsatisfiedDependencies > 0 {
-		availability = AvailabilityBlocked
-	}
-	return &availability
 }

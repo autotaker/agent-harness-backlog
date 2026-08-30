@@ -54,14 +54,9 @@ type DoctorReport struct {
 
 // Doctor evaluates all integrity checks against one read-only SQLite snapshot.
 func (s *Store) Doctor(ctx context.Context) (DoctorReport, error) {
-	if s == nil || s.db == nil {
-		return DoctorReport{}, errors.New("store is nil")
-	}
-	if !s.readOnly {
-		return DoctorReport{}, errors.New("doctor requires a read-only store")
-	}
+	db := s.requireReader()
 	report := newDoctorReport(s.path)
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		if IsCorruptError(err) {
 			return NewCorruptDoctorReport(s.path), nil

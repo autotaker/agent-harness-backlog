@@ -48,6 +48,8 @@ const (
 	defaultDBFilename = "backlog.db"
 )
 
+var errDatabaseNotInitialized = errors.New("database is not initialized")
+
 type commandExecution struct {
 	ctx     context.Context
 	cfg     config
@@ -121,6 +123,9 @@ func RunWithVersion(args []string, stdout, stderr io.Writer, version VersionInfo
 	if command.kind != commandLeaf {
 		return exit(2, fmt.Errorf("%s requires a subcommand", strings.Join(command.path, " ")))
 	}
+	if command.runner == nil {
+		panic(fmt.Sprintf("command %q is not executable", strings.Join(command.path, " ")))
+	}
 	execution := &commandExecution{
 		ctx:     context.Background(),
 		cfg:     cfg,
@@ -132,17 +137,18 @@ func RunWithVersion(args []string, stdout, stderr io.Writer, version VersionInfo
 	if command.database == databaseWriter {
 		store, service, closeFn, openErr := openService(cfg, false)
 		if openErr != nil {
-			return exit(6, openErr)
+			return classifyDatabaseResolution(openErr)
 		}
 		defer closeFn()
 		execution.store = store
 		execution.service = service
 		if cfg.verbose {
-			_, _ = fmt.Fprintf(stderr, "db: %s\n", databasePath(cfg.db))
+			path, pathErr := databasePath(cfg.db)
+			if pathErr != nil {
+				return exit(6, pathErr)
+			}
+			_, _ = fmt.Fprintf(stderr, "db: %s\n", path)
 		}
-	}
-	if command.runner == nil {
-		return exit(2, fmt.Errorf("command %q is not executable", strings.Join(command.path, " ")))
 	}
 	return command.runner(execution, commandArgs)
 }
@@ -287,7 +293,10 @@ func runInit(args []string, cfg config, stdout io.Writer) error {
 }
 
 func openService(cfg config, readOnly bool) (*sqlite.Store, *app.Service, func(), error) {
-	path := resolveDB(cfg.db)
+	path, resolveErr := resolveDB(cfg.db)
+	if resolveErr != nil {
+		return nil, nil, func() {}, fmt.Errorf("resolve database path: %w", resolveErr)
+	}
 	var store *sqlite.Store
 	var err error
 	if readOnly {
@@ -307,34 +316,56 @@ func openService(cfg config, readOnly bool) (*sqlite.Store, *app.Service, func()
 	return store, app.New(store, nil), func() { _ = store.Close() }, nil
 }
 
-func resolveDB(explicit string) string {
-	if explicit != "" {
-		return explicit
+func resolveDB(explicit string) (string, error) {
+	environment := os.Getenv("BACKLOG_DB")
+	if explicit != "" || environment != "" {
+		candidates := databaseCandidates(explicit, environment, "")
+		return candidates[0], nil
 	}
-	if env := os.Getenv("BACKLOG_DB"); env != "" {
-		return env
-	}
-	directory, err := os.Getwd()
+	cwd, err := os.Getwd()
 	if err != nil {
-		return defaultDBPath(".")
+		return "", fmt.Errorf("get working directory: %w", err)
 	}
-	for {
-		candidate := defaultDBPath(directory)
+	for _, candidate := range databaseCandidates("", "", cwd) {
 		if _, err := os.Stat(candidate); err == nil {
-			return candidate
+			return candidate, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("stat database candidate %s: %w", candidate, err)
 		}
+	}
+	return "", errDatabaseNotInitialized
+}
+
+func databasePath(explicit string) (string, error) { return resolveDB(explicit) }
+
+func databaseCandidates(explicit, environment, cwd string) []string {
+	if explicit != "" {
+		return []string{explicit}
+	}
+	if environment != "" {
+		return []string{environment}
+	}
+
+	var candidates []string
+	for directory := cwd; ; {
+		candidates = append(candidates, defaultDBPath(directory))
 		parent := filepath.Dir(directory)
 		if parent == directory {
 			break
 		}
 		directory = parent
 	}
-	return defaultDBPath(".")
+	return candidates
 }
 
-func databasePath(explicit string) string { return resolveDB(explicit) }
-
 func defaultDBPath(root string) string { return filepath.Join(root, defaultDBDir, defaultDBFilename) }
+
+func classifyDatabaseResolution(err error) error {
+	if errors.Is(err, errDatabaseNotInitialized) {
+		return exit(3, err)
+	}
+	return exit(6, err)
+}
 
 func runEpic(ctx context.Context, service *app.Service, args []string, cfg config, stdout io.Writer) error {
 	if len(args) == 0 {
@@ -820,7 +851,7 @@ func runQuery(ctx context.Context, args []string, cfg config, stdout, stderr io.
 	}
 	store, _, closeFn, err := openService(config{db: *db}, true)
 	if err != nil {
-		return exit(6, err)
+		return classifyDatabaseResolution(err)
 	}
 	defer closeFn()
 	result, err := store.Query(ctx, *statement, sqlite.QueryOptions{MaxRows: *maxRows})
@@ -863,7 +894,11 @@ func runBackup(ctx context.Context, args []string, cfg config, stdout, stderr io
 	if strings.TrimSpace(*output) == "" || *output == "-" {
 		return exit(2, errors.New("--output must be a filesystem path"))
 	}
-	sourcePath, err := normalizeCLIPath(resolveDB(cfg.db))
+	resolvedDB, err := resolveDB(cfg.db)
+	if err != nil {
+		return classifyDatabaseResolution(fmt.Errorf("resolve database path: %w", err))
+	}
+	sourcePath, err := normalizeCLIPath(resolvedDB)
 	if err != nil {
 		return exit(6, fmt.Errorf("resolve database path: %w", err))
 	}
@@ -913,7 +948,11 @@ func runDoctor(ctx context.Context, args []string, cfg config, stdout, stderr io
 	if fs.NArg() != 0 {
 		return exit(2, errors.New("doctor accepts no positional arguments"))
 	}
-	databasePath, err := normalizeCLIPath(resolveDB(cfg.db))
+	resolvedDB, err := resolveDB(cfg.db)
+	if err != nil {
+		return classifyDatabaseResolution(fmt.Errorf("resolve database path: %w", err))
+	}
+	databasePath, err := normalizeCLIPath(resolvedDB)
 	if err != nil {
 		return exit(6, fmt.Errorf("resolve database path: %w", err))
 	}
@@ -1028,9 +1067,9 @@ func runServe(args []string, cfg config, stderr io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return exit(2, err)
 	}
-	store, service, closeFn, err := openService(cfg, false)
+	store, service, closeFn, err := openService(cfg, true)
 	if err != nil {
-		return exit(6, err)
+		return classifyDatabaseResolution(err)
 	}
 	defer closeFn()
 	provider := newWebProvider(service, store)
@@ -1256,26 +1295,43 @@ func (f *multiFlag) String() string     { return strings.Join(f.values, ",") }
 func (f *multiFlag) Set(v string) error { f.values = append(f.values, v); return nil }
 
 type materializedRows struct {
-	columns []string
-	data    [][]any
-	index   int
+	columns    []string
+	data       [][]any
+	index      int
+	current    int
+	hasCurrent bool
 }
 
 func (r *materializedRows) Columns() ([]string, error) { return r.columns, nil }
-func (r *materializedRows) Next() bool                 { return r.index < len(r.data) }
-func (r *materializedRows) Scan(dest ...any) error {
-	row := r.data[r.index]
+func (r *materializedRows) Next() bool {
+	if r.index >= len(r.data) {
+		r.hasCurrent = false
+		return false
+	}
+	r.current = r.index
 	r.index++
+	r.hasCurrent = true
+	return true
+}
+func (r *materializedRows) Scan(dest ...any) error {
+	if !r.hasCurrent || r.current < 0 || r.current >= len(r.data) {
+		panic("materialized rows scan called without a current row")
+	}
+	row := r.data[r.current]
+	if len(row) != len(r.columns) {
+		panic("materialized rows column count mismatch")
+	}
 	if len(dest) != len(row) {
-		return errors.New("scan column count mismatch")
+		panic("materialized rows scan column count mismatch")
 	}
 	for i := range dest {
 		p, ok := dest[i].(*any)
 		if !ok {
-			return errors.New("scan destination must be *any")
+			panic("materialized rows scan destination must be *any")
 		}
 		*p = row[i]
 	}
+	r.hasCurrent = false
 	return nil
 }
 func (r *materializedRows) Err() error   { return nil }

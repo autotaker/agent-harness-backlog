@@ -25,8 +25,6 @@ var (
 	ErrCancelledDependency = errors.New("dependency target is cancelled")
 	// ErrDependencyNotFound identifies a dependency edge that does not exist.
 	ErrDependencyNotFound = errors.New("dependency not found")
-	// ErrNoChange identifies an update whose requested values equal the current values.
-	ErrNoChange = errors.New("no change")
 	// ErrUnknownEventType identifies an event type without a known payload schema.
 	ErrUnknownEventType = errors.New("unknown event type")
 	// ErrInvalidEventPayload identifies malformed or schema-incompatible event data.

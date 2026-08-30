@@ -300,7 +300,7 @@ func truncate(value string, maxWidth int) string {
 
 func writeJSONObject(w io.Writer, columns []string, values []any) error {
 	if len(columns) != len(values) {
-		return fmt.Errorf("write JSON object: got %d values for %d columns", len(values), len(columns))
+		panic(fmt.Sprintf("write JSON object: got %d values for %d columns", len(values), len(columns)))
 	}
 	if err := writeString(w, "{"); err != nil {
 		return err

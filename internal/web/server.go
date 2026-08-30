@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -20,7 +20,6 @@ import (
 
 const (
 	defaultAddress = "127.0.0.1:4783"
-	defaultLimit   = 100
 	maxLimit       = 200
 
 	contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
@@ -47,12 +46,7 @@ func WithAddress(address string) Option {
 	}
 }
 
-// WithAddr is a concise alias for WithAddress.
-func WithAddr(address string) Option {
-	return WithAddress(address)
-}
-
-// Server serves the read-only Web UI and JSON read model endpoints.
+// Server serves the read-only Web UI and its health check.
 //
 // Server does not own a database or a writer. All data access goes through
 // the ReadModel supplied at construction time.
@@ -68,20 +62,21 @@ type Server struct {
 func NewServer(provider ReadModel, options ...Option) (*Server, error) {
 	config := serverConfig{address: defaultAddress}
 	for _, option := range options {
-		if option != nil {
-			option(&config)
+		if option == nil {
+			panic("web: nil option")
 		}
+		option(&config)
 	}
 	if err := ValidateLoopbackAddress(config.address); err != nil {
 		return nil, err
 	}
+	if isNilReadModel(provider) {
+		panic("web: read model is nil")
+	}
 
 	templates, err := template.ParseFS(webtemplates.FS, "*.html")
 	if err != nil {
-		return nil, fmt.Errorf("parse web templates: %w", err)
-	}
-	if provider == nil {
-		provider = emptyReadModel{}
+		panic(fmt.Errorf("web: parse embedded templates: %w", err))
 	}
 	return &Server{
 		provider:  provider,
@@ -90,19 +85,17 @@ func NewServer(provider ReadModel, options ...Option) (*Server, error) {
 	}, nil
 }
 
-// NewHandler returns an http.Handler for the default loopback Web server.
-// The handler form is convenient when the caller owns http.Server and its
-// lifecycle. Template assets are static package data, so construction errors
-// are not expected; a construction failure is returned as a 500 handler.
-func NewHandler(provider ReadModel) http.Handler {
-	server, err := NewServer(provider)
-	if err == nil {
-		return server
+func isNilReadModel(provider ReadModel) bool {
+	if provider == nil {
+		return true
 	}
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		setSecurityHeaders(writer)
-		http.Error(writer, "web server unavailable", http.StatusInternalServerError)
-	})
+	value := reflect.ValueOf(provider)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
 
 // Handler returns the server itself as an http.Handler.
@@ -172,10 +165,6 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	setSecurityHeaders(writer)
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		writer.Header().Set("Allow", "GET, HEAD")
-		if strings.HasPrefix(request.URL.Path, "/api/") {
-			writeJSONError(writer, request, http.StatusMethodNotAllowed, "method not allowed")
-			return
-		}
 		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -187,14 +176,6 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		s.handleEpicsPage(writer, request)
 	case request.URL.Path == "/healthz":
 		s.handleHealth(writer, request)
-	case request.URL.Path == "/api/v1/epics":
-		s.handleEpics(writer, request)
-	case request.URL.Path == "/api/v1/backlogs":
-		s.handleBacklogs(writer, request)
-	case request.URL.Path == "/api/v1/events":
-		s.handleEvents(writer, request)
-	case strings.HasPrefix(request.URL.Path, "/api/v1/backlogs/"):
-		s.handleBacklogAPI(writer, request)
 	case strings.HasPrefix(request.URL.Path, "/backlogs/"):
 		s.handleBacklogPage(writer, request)
 	case request.URL.Path == "/static/app.css":
@@ -213,8 +194,7 @@ func (s *Server) handleHealth(writer http.ResponseWriter, request *http.Request)
 func (s *Server) handleStatic(writer http.ResponseWriter, request *http.Request, name, contentType string) {
 	data, err := fs.ReadFile(webstatic.FS, name)
 	if err != nil {
-		s.renderError(writer, request, http.StatusNotFound, "Asset not found", "The requested asset does not exist.", "/")
-		return
+		panic(fmt.Errorf("web: read embedded asset %q: %w", name, err))
 	}
 	writer.Header().Set("Content-Type", contentType)
 	writer.Header().Set("Cache-Control", "no-cache")
@@ -222,21 +202,6 @@ func (s *Server) handleStatic(writer http.ResponseWriter, request *http.Request,
 	if request.Method != http.MethodHead {
 		_, _ = writer.Write(data)
 	}
-}
-
-func (s *Server) handleEpics(writer http.ResponseWriter, request *http.Request) {
-	query, err := parseEpicQuery(request.URL.Query())
-	if err != nil {
-		writeJSONError(writer, request, http.StatusBadRequest, "invalid query")
-		return
-	}
-	page, err := s.provider.ListEpics(request.Context(), query)
-	if err != nil {
-		writeReadModelError(writer, request, err)
-		return
-	}
-	page.Items = normalizeEpics(nonNilEpics(page.Items))
-	writeJSON(writer, request, http.StatusOK, page)
 }
 
 func (s *Server) handleEpicsPage(writer http.ResponseWriter, request *http.Request) {
@@ -251,71 +216,6 @@ func (s *Server) handleEpicsPage(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	s.renderTemplate(writer, request, http.StatusOK, "epics.html", view)
-}
-
-func (s *Server) handleBacklogs(writer http.ResponseWriter, request *http.Request) {
-	query, err := parseBacklogQuery(request.URL.Query())
-	if err != nil {
-		writeJSONError(writer, request, http.StatusBadRequest, "invalid query")
-		return
-	}
-	page, err := s.provider.ListBacklogs(request.Context(), query)
-	if err != nil {
-		writeReadModelError(writer, request, err)
-		return
-	}
-	page.Items = normalizeBacklogs(nonNilBacklogs(page.Items))
-	writeJSON(writer, request, http.StatusOK, page)
-}
-
-func (s *Server) handleEvents(writer http.ResponseWriter, request *http.Request) {
-	query, err := parseEventQuery(request.URL.Query())
-	if err != nil {
-		writeJSONError(writer, request, http.StatusBadRequest, "invalid query")
-		return
-	}
-	page, err := s.provider.ListEvents(request.Context(), query)
-	if err != nil {
-		writeReadModelError(writer, request, err)
-		return
-	}
-	page.Items = normalizeEvents(nonNilEvents(page.Items))
-	writeJSON(writer, request, http.StatusOK, page)
-}
-
-func (s *Server) handleBacklogAPI(writer http.ResponseWriter, request *http.Request) {
-	id, dependencies, ok := parseBacklogAPIPath(request.URL.Path)
-	if !ok {
-		writeJSONError(writer, request, http.StatusNotFound, "not found")
-		return
-	}
-	if dependencies {
-		query, err := parsePageQuery(request.URL.Query())
-		if err != nil {
-			writeJSONError(writer, request, http.StatusBadRequest, "invalid query")
-			return
-		}
-		page, err := s.provider.ListDependencies(request.Context(), id, query)
-		if err != nil {
-			writeReadModelError(writer, request, err)
-			return
-		}
-		page.Dependencies = nonNilDependencies(page.Dependencies)
-		page.ReverseDependencies = nonNilDependencies(page.ReverseDependencies)
-		writeJSON(writer, request, http.StatusOK, page)
-		return
-	}
-
-	detail, err := s.provider.GetBacklog(request.Context(), id)
-	if err != nil {
-		writeReadModelError(writer, request, err)
-		return
-	}
-	detail.Dependencies = nonNilDependencies(detail.Dependencies)
-	detail.ReverseDependencies = nonNilDependencies(detail.ReverseDependencies)
-	detail.Events = normalizeEvents(nonNilEvents(detail.Events))
-	detail.Backlog = normalizeBacklog(detail.Backlog)
-	writeJSON(writer, request, http.StatusOK, detail)
 }
 
 func (s *Server) handleBacklogPage(writer http.ResponseWriter, request *http.Request) {
@@ -335,19 +235,6 @@ func (s *Server) handleBacklogPage(writer http.ResponseWriter, request *http.Req
 	}
 	view := makeDetailView(detail, parseEventView(request.URL.Query()))
 	s.renderTemplate(writer, request, http.StatusOK, "detail.html", view)
-}
-
-func parseBacklogAPIPath(requestPath string) (int64, bool, bool) {
-	parts := strings.Split(strings.TrimPrefix(requestPath, "/"), "/")
-	if len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "backlogs" {
-		id, ok := parseID(parts[3])
-		return id, false, ok
-	}
-	if len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "backlogs" && parts[4] == "dependencies" {
-		id, ok := parseID(parts[3])
-		return id, true, ok
-	}
-	return 0, false, false
 }
 
 func parseBacklogPagePath(requestPath string) (int64, bool) {
@@ -370,37 +257,6 @@ func parseID(value string) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-func parsePageQuery(values url.Values) (PageQuery, error) {
-	limit, err := parseLimit(values.Get("limit"))
-	if err != nil {
-		return PageQuery{}, err
-	}
-	cursor := strings.TrimSpace(values.Get("cursor"))
-	if len(cursor) > 512 {
-		return PageQuery{}, errors.New("cursor is too long")
-	}
-	return PageQuery{Limit: limit, Cursor: cursor}, nil
-}
-
-func parseLimit(value string) (int, error) {
-	if value == "" {
-		return defaultLimit, nil
-	}
-	limit, err := strconv.Atoi(value)
-	if err != nil || limit < 1 || limit > maxLimit {
-		return 0, errors.New("limit is out of range")
-	}
-	return limit, nil
-}
-
-func parseEpicQuery(values url.Values) (EpicQuery, error) {
-	page, err := parsePageQuery(values)
-	if err != nil {
-		return EpicQuery{}, err
-	}
-	return EpicQuery{PageQuery: page, Search: boundedQueryValue(values.Get("q"))}, nil
-}
-
 func parseEpicsPageQuery(values url.Values) (EpicQuery, error) {
 	cursor := strings.TrimSpace(values.Get("cursor"))
 	if len(cursor) > 512 {
@@ -410,73 +266,6 @@ func parseEpicsPageQuery(values url.Values) (EpicQuery, error) {
 		PageQuery: PageQuery{Limit: epicPageLimit, Cursor: parseCursor(cursor)},
 		Search:    boundedQueryValue(values.Get("q")),
 	}, nil
-}
-
-func parseBacklogQuery(values url.Values) (BacklogQuery, error) {
-	page, err := parsePageQuery(values)
-	if err != nil {
-		return BacklogQuery{}, err
-	}
-	epicID, err := optionalID(values.Get("epic"))
-	if err != nil {
-		return BacklogQuery{}, err
-	}
-	status := strings.TrimSpace(values.Get("status"))
-	if status != "" && !isKnownStatus(status) {
-		return BacklogQuery{}, errors.New("unknown status")
-	}
-	return BacklogQuery{
-		PageQuery: page,
-		EpicID:    epicID,
-		Assignee:  boundedQueryValue(values.Get("assignee")),
-		Status:    status,
-		Search:    boundedQueryValue(values.Get("q")),
-	}, nil
-}
-
-func parseEventQuery(values url.Values) (EventQuery, error) {
-	page, err := parsePageQuery(values)
-	if err != nil {
-		return EventQuery{}, err
-	}
-	epicID, err := optionalID(values.Get("epic"))
-	if err != nil {
-		return EventQuery{}, err
-	}
-	backlogID, err := optionalID(values.Get("backlog"))
-	if err != nil {
-		return EventQuery{}, err
-	}
-	order := strings.TrimSpace(values.Get("order"))
-	if order == "" {
-		order = "desc"
-	}
-	if order != "asc" && order != "desc" {
-		return EventQuery{}, errors.New("unknown event order")
-	}
-	return EventQuery{
-		PageQuery: page,
-		EpicID:    epicID,
-		BacklogID: backlogID,
-		Actor:     boundedQueryValue(values.Get("actor")),
-		EventType: boundedQueryValue(values.Get("event_type")),
-		From:      boundedQueryValue(values.Get("from")),
-		To:        boundedQueryValue(values.Get("to")),
-		Search:    boundedQueryValue(values.Get("q")),
-		Order:     order,
-	}, nil
-}
-
-func optionalID(value string) (*int64, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, nil
-	}
-	id, ok := parseID(value)
-	if !ok {
-		return nil, errors.New("invalid id")
-	}
-	return &id, nil
 }
 
 func boundedQueryValue(value string) string {
@@ -507,23 +296,10 @@ func writeJSON(writer http.ResponseWriter, request *http.Request, status int, va
 	_ = encoder.Encode(value)
 }
 
-func writeJSONError(writer http.ResponseWriter, request *http.Request, status int, message string) {
-	writeJSON(writer, request, status, map[string]string{"error": message})
-}
-
-func writeReadModelError(writer http.ResponseWriter, request *http.Request, err error) {
-	if errors.Is(err, ErrNotFound) {
-		writeJSONError(writer, request, http.StatusNotFound, "not found")
-		return
-	}
-	writeJSONError(writer, request, http.StatusServiceUnavailable, "read model unavailable")
-}
-
 func (s *Server) renderTemplate(writer http.ResponseWriter, request *http.Request, status int, name string, value any) {
 	var body bytes.Buffer
 	if err := s.templates.ExecuteTemplate(&body, name, value); err != nil {
-		s.renderError(writer, request, http.StatusInternalServerError, "Web UI unavailable", "The Web UI could not be rendered.", "/")
-		return
+		panic(fmt.Errorf("web: execute embedded template %q: %w", name, err))
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(status)
@@ -541,54 +317,4 @@ type errorView struct {
 	Title   string
 	Message string
 	BackURL string
-}
-
-type emptyReadModel struct{}
-
-func (emptyReadModel) ListEpics(context.Context, EpicQuery) (EpicPage, error) {
-	return EpicPage{Items: []Epic{}}, nil
-}
-
-func (emptyReadModel) ListBacklogs(context.Context, BacklogQuery) (BacklogPage, error) {
-	return BacklogPage{Items: []Backlog{}}, nil
-}
-
-func (emptyReadModel) GetBacklog(context.Context, int64) (BacklogDetail, error) {
-	return BacklogDetail{}, ErrNotFound
-}
-
-func (emptyReadModel) ListDependencies(context.Context, int64, PageQuery) (DependencyPage, error) {
-	return DependencyPage{Dependencies: []Dependency{}, ReverseDependencies: []Dependency{}}, nil
-}
-
-func (emptyReadModel) ListEvents(context.Context, EventQuery) (EventPage, error) {
-	return EventPage{Items: []Event{}}, nil
-}
-
-func nonNilEpics(items []Epic) []Epic {
-	if items == nil {
-		return []Epic{}
-	}
-	return items
-}
-
-func nonNilBacklogs(items []Backlog) []Backlog {
-	if items == nil {
-		return []Backlog{}
-	}
-	return items
-}
-
-func nonNilDependencies(items []Dependency) []Dependency {
-	if items == nil {
-		return []Dependency{}
-	}
-	return items
-}
-
-func nonNilEvents(items []Event) []Event {
-	if items == nil {
-		return []Event{}
-	}
-	return items
 }

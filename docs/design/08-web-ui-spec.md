@@ -15,12 +15,12 @@ backlog serve --addr 127.0.0.1:4783 --open
 
 既定URLは`http://127.0.0.1:4783`とする。
 
-HTML経路は`/`、`/epics`、`/backlogs/<id>`、エラー画面とし、静的資産経路は`/static/app.css`と`/static/app.js`だけとする。アイコンはテンプレート内へ固定して埋め込むため、追加の画像経路を作らない。
+HTML経路は`/`、`/epics`、`/backlogs/<id>`とし、静的資産経路は`/static/app.css`と`/static/app.js`だけとする。無効な経路や処理失敗は共通のHTMLエラー画面で応答する。アイコンはテンプレート内へ固定して埋め込むため、追加の画像経路を作らない。
 
-- HTML、内部JSON API、静的資産、`/healthz`は`GET`と`HEAD`だけを受け付ける。
+- `/`、`/epics`、`/backlogs/<id>`、`/healthz`、`/static/app.css`、`/static/app.js`は`GET`と`HEAD`だけを受け付ける。内部JSON APIは提供しない。
 - `POST`、`PUT`、`PATCH`、`DELETE`は`405 Method Not Allowed`と`Allow: GET, HEAD`を返し、状態を変更しない。
 - `HEAD`は対応する`GET`と同じ状態、内容種別、セキュリティヘッダーを返し、本文を返さない。
-- HTMLは`text/html; charset=utf-8`、JSONは`application/json; charset=utf-8`を返す。
+- HTMLは`text/html; charset=utf-8`、`/healthz`は`application/json; charset=utf-8`を返す。
 - すべての経路でコンテンツセキュリティポリシー、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`を返す。
 - 既定の待受はループバックに限定し、ループバック以外のアドレスを拒否する。
 - HTML、CSS、JavaScript、アイコンは単一バイナリへ埋め込み、外部配信網、外部API、外部フォント、外部画像を参照しない。
@@ -76,68 +76,15 @@ HTML経路は`/`、`/epics`、`/backlogs/<id>`、エラー画面とし、静的�
 
 `GET /backlogs/<id>`と`HEAD /backlogs/<id>`は、全属性、依存関係、逆依存関係、イベント履歴、コメント、再利用可能なCLIコマンド例を返す。
 
-`event_view=rich|json`を受け付け、既定値は`rich`とする。旧画面の`raw=1`と`raw=true`は入力互換のため`event_view=json`として受け付けるが、画面が生成するリンクは`event_view`へ正規化する。イベント表示の契約は第7節を共通利用する。
+`event_view=rich|json`を受け付け、既定値は`rich`とする。その他の表示切り替え入力は受け付けない。イベント表示の契約は第7節を共通利用する。
 
-## 4. 内部JSON API
+## 4. 内部JSON API（v1では提供しない）
 
-```text
-GET|HEAD /api/v1/epics
-GET|HEAD /api/v1/backlogs
-GET|HEAD /api/v1/backlogs/{id}
-GET|HEAD /api/v1/backlogs/{id}/dependencies
-GET|HEAD /api/v1/events
-GET|HEAD /healthz
-```
+v1では内部JSON APIを提供しない。HTMLの`GET`と`HEAD`だけを画面経路とし、表示の再読み込みは利用者が手動で行う。API用の`limit`、`cursor`、JSON表示モデル、`presentation`はHTMLの読み取りモデルから分離した契約としては持たない。
 
-- 更新操作エンドポイントは作らない。
-- APIはウェブ画面実装用の内部契約であり、`v1`では外部互換性を保証しない。
-- コレクションは`limit`と`cursor`を使う。`limit`の既定値は100、許容範囲は1〜200とする。
-- `items`は0件でも`null`ではなく空配列を返す。続きがある場合だけ`next_cursor`を返す。
-- APIの全タイムスタンプは、データベース契約どおり協定世界時、固定ミリ秒のRFC 3339文字列を返す。現地時刻へ変換した文字列をAPI契約へ混ぜない。
-- `/epics`のHTMLは既存の`/api/v1/epics`と`/api/v1/backlogs?epic=<id>`に相当する読み取りモデルを合成する。エピック専用の更新APIや重複する子バックログAPIは追加しない。
+イベント項目は既存項目に`payload_version`と`presentation`を追加する。`payload`は生のJSON文字列として保持し、HTMLとして解釈しない。`presentation`はHTMLのrich表示だけで使う内部表示モデルであり、独立したJSON API契約ではない。未知の組は型付き解釈せず、既知の組で検証に失敗した場合も最善推測をしない。
 
-イベント項目は既存項目に`payload_version`と`presentation`を追加する。`payload`は生のJSON文字列として保持し、HTMLとして解釈しない。
-
-```json
-{
-  "id": 103,
-  "backlog_id": 42,
-  "epic_id": 3,
-  "backlog_title": "API調査",
-  "actor": "worker-1",
-  "event_type": "status_changed",
-  "payload_version": 1,
-  "occurred_at": "2026-08-23T00:42:31.123Z",
-  "sequence": 7,
-  "payload": "{\"from\":\"open\",\"to\":\"in_progress\"}",
-  "presentation": {
-    "state": "known",
-    "label": "Status changed",
-    "summary": "Open → In Progress",
-    "fields": [
-      {"kind": "change", "label": "Status", "from": "Open", "to": "In Progress", "multiline": false}
-    ]
-  }
-}
-```
-
-`presentation`の契約は次のとおりとする。
-
-| 項目 | 型 | 契約 |
-|---|---|---|
-| `state` | 文字列 | `known`、`unknown`、`invalid` |
-| `label` | 文字列 | イベント種別の人間向け表記 |
-| `summary` | 文字列 | 生JSONを含まない一文の要約 |
-| `fields` | 配列 | 0件でも空配列 |
-| `fields[].kind` | 文字列 | `value`、`change`、`link` |
-| `fields[].label` | 文字列 | 人間向け項目名 |
-| `fields[].value` | 文字列 | `value`または`link`で使用 |
-| `fields[].from`、`fields[].to` | 文字列 | `change`で使用。未設定値は`Unassigned`などの表示値へ正規化する |
-| `fields[].href` | 文字列 | `link`だけで使う、サーバー生成の同一オリジン相対経路 |
-| `fields[].from_href`、`fields[].to_href` | 文字列 | リンク可能な`change`だけで使う、サーバー生成の同一オリジン相対経路 |
-| `fields[].multiline` | 真偽値 | 説明、理由、コメントなど改行保持が必要な値 |
-
-`state=known`は既知の`event_type`と`payload_version`を対応する固定型で完全に検証できた場合だけ使う。未知の組は生ペイロードを型付き解釈せず`unknown`、既知の組で検証に失敗した場合は最善推測をせず`invalid`とする。`unknown`と`invalid`でもAPI全体を失敗させず、`label`、`summary`、空の`fields`、生の`payload`を返す。
+読み取りモデルは命令型シェルと機能コアを分離する。provider・データベースからの取得、テンプレートの読み込み、HTTP応答の書き込みは命令型シェルに置き、取得済みの型付きデータと正規化済みクエリーからカード、一覧、タイムライン、イベント表示を作る純粋な投影関数はI/Oや可変グローバル状態を持たない。provider、データベース、ファイル、writerの失敗は通常のエラーとして応答境界へ返し、再試行、fallback、独自`recover`を行わない。
 
 ## 5. 共通画面と現地時刻
 
@@ -150,7 +97,7 @@ GET|HEAD /healthz
 - 手動再読み込み。現在の経路、絞り込み、表示、ページカーソルを保持する
 - 「読み取り専用」であることと、表示中の時間帯を示す短い説明
 
-データベースと内部APIの時刻は協定世界時のまま保ち、画面表示だけをブラウザーの現地時刻へ変換する。
+データベースの時刻は協定世界時のまま保ち、画面表示だけをブラウザーの現地時刻へ変換する。
 
 1. テンプレートはすべての日時を`time`要素で出し、`datetime`へ正規の協定世界時RFC 3339値を設定する。
 2. JavaScript無効時の本文は`YYYY-MM-DD HH:mm:ss UTC`とし、時間帯を省略しない。
@@ -326,12 +273,12 @@ GET|HEAD /healthz
 - `template.HTML`、`innerHTML`、インラインスクリプト、インラインイベント処理、`javascript:` URLを使わない。
 - コンテンツセキュリティポリシーで少なくとも`default-src 'self'`、`script-src 'self'`、`style-src 'self'`、`connect-src 'self'`、`font-src 'self'`、`object-src 'none'`、`base-uri 'none'`、`frame-ancestors 'none'`、`form-action 'self'`を維持する。`unsafe-inline`と`unsafe-eval`を追加しない。
 - JavaScriptの取得先と生成リンクは同一オリジンの固定経路に限定する。
-- 定期取得を維持する場合は10秒以上の間隔とし、非表示時に停止し、手動再読み込みと要求を重複させない。
+- JavaScriptは日時表示とタイムラインの日付再編成だけに使い、定期的なネットワーク取得を行わない。
 
 ## 12. 受け入れ条件
 
-1. `GET`と`HEAD`だけでダッシュボード、`/epics`、バックログ詳細、内部API、静的資産を利用でき、更新メソッドは`405`で状態を変更しない。
-2. 内部APIはすべてのタイムスタンプを協定世界時の正規値で返し、JavaScript有効時は全画面の可視日時とタイムライン日付グループがブラウザー現地時刻になる。JavaScript無効時は`UTC`を明記する。
+1. `GET`と`HEAD`だけで`/`、`/epics`、`/backlogs/<id>`、`/healthz`、`/static/app.css`、`/static/app.js`を利用でき、HTML経路は読み取り専用で更新メソッドが`405`となり状態を変更しない。
+2. HTMLの`datetime`は協定世界時の正規値を持ち、JavaScript有効時は全画面の可視日時とタイムライン日付グループがブラウザー現地時刻になる。JavaScript無効時は`UTC`を明記する。
 3. 41件以上の`done`を含むデータで、カンバン列は40件単位の続きリンクを持ち、デスクトップでは列内縦スクロール、小画面では縦積みになり、ページ全体へ横あふれを起こさない。
 4. カンバン、一覧、タイムラインは選択中の表示だけをページ表示モデルへ変換し、初回HTMLと文書オブジェクトモデルへ全イベントまたは全完了バックログを無制限に含めない。
 5. 既知8種の`v1`イベントが専用ラベルと固定項目で表示され、既定の`rich`表示へ生JSON文字列が要約として現れない。
@@ -342,3 +289,5 @@ GET|HEAD /healthz
 10. 大域ナビゲーション、表示切り替え、再読み込み、イベント表示切り替えは、固定したローカル線画アイコンと可視テキストを併用し、キーボードと支援技術で名前と現在地を判別できる。
 11. 320 CSSピクセル程度と200%拡大で、主要情報、ページ移動、絞り込み、詳細リンクへ到達でき、フォーカス表示が切れない。
 12. すべての資産が埋め込みかつ同一オリジンで、外部ネットワーク要求、外部フォント、インラインスクリプト、コンテンツセキュリティポリシーの緩和がない。
+13. 取得済みのデータからHTML表示モデルを作る純粋な投影は、データベース、HTTP、ファイル、時計、グローバル可変状態へアクセスせず、同じ入力から決定的な順序と表示を返す。
+14. 入力不正、provider、データベース、永続データ、ファイル、writer、listener、キャンセル、`SQLITE_BUSY`、`SQLITE_LOCKED`の各失敗を子プロセスまたは要求単位で検証し、パニックせず通常のエラー応答となることを確認する。プログラマー不変条件の許容パニックは別の子プロセス試験で確認し、アプリケーション`recover`で隠さない。

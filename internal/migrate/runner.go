@@ -86,22 +86,13 @@ func Load(migrationFS fs.FS) ([]Migration, error) {
 	return result, nil
 }
 
-// LatestVersion returns the highest embedded migration version.
-func LatestVersion(migrationFS fs.FS) (int64, error) {
-	migrations, err := Load(migrationFS)
-	if err != nil {
-		return 0, err
-	}
-	return migrations[len(migrations)-1].Version, nil
-}
-
 // Run applies all pending migrations and verifies checksums of applied ones.
 func Run(ctx context.Context, db *sql.DB) error { return RunFS(ctx, db, DefaultFS) }
 
 // RunFS applies migrations from the supplied filesystem.
 func RunFS(ctx context.Context, db *sql.DB, migrationFS fs.FS) error {
 	if db == nil {
-		return errors.New("migration database is nil")
+		panic("migration database is nil")
 	}
 	available, err := Load(migrationFS)
 	if err != nil {

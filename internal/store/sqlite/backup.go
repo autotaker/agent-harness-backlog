@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	moderncsqlite "modernc.org/sqlite"
 )
@@ -25,10 +24,7 @@ var (
 	ErrBackupOutputParent = errors.New("backup output parent is not an existing directory")
 )
 
-const (
-	backupPageCount = 256
-	backupRetryMax  = 3
-)
+const backupPageCount = 256
 
 var backupSidecarSuffixes = []string{"-wal", "-shm", "-journal"}
 
@@ -43,12 +39,7 @@ type BackupResult struct {
 // must be read-only so that the source cannot be changed by this operation.
 func (s *Store) Backup(ctx context.Context, outputPath string) (BackupResult, error) {
 	var result BackupResult
-	if s == nil || s.db == nil {
-		return result, errors.New("store is nil")
-	}
-	if !s.readOnly {
-		return result, errors.New("backup requires a read-only store")
-	}
+	db := s.requireReader()
 	if strings.TrimSpace(outputPath) == "" {
 		return result, errors.New("backup output path is empty")
 	}
@@ -111,35 +102,31 @@ func (s *Store) Backup(ctx context.Context, outputPath string) (BackupResult, er
 		}
 		return result, cause
 	}
-	fail := func(cause error) (BackupResult, error) {
-		return cleanup(cause)
-	}
-
-	if err := runOnlineBackup(ctx, s.db, outputPath); err != nil {
-		return fail(fmt.Errorf("run online backup: %w", err))
+	if err := runOnlineBackup(ctx, db, outputPath); err != nil {
+		return cleanup(fmt.Errorf("run online backup: %w", err))
 	}
 	if err := closeBackupReservations(reservations); err != nil {
-		return fail(fmt.Errorf("close backup reservations: %w", err))
+		return cleanup(fmt.Errorf("close backup reservations: %w", err))
 	}
-	if err := removeBackupReservations(reservations, outputPaths[1:]); err != nil {
-		return fail(fmt.Errorf("remove backup sidecar reservations: %w", err))
+	if err := removeBackupReservations(reservations, outputPaths[1:]...); err != nil {
+		return cleanup(fmt.Errorf("remove backup sidecar reservations: %w", err))
 	}
 	if err := syncBackupOutput(outputPath); err != nil {
-		return fail(err)
+		return cleanup(err)
 	}
 	for _, path := range outputPaths[1:] {
 		exists, checkErr := lstatExists(path)
 		if checkErr != nil {
-			return fail(fmt.Errorf("check completed backup sidecar %s: %w", path, checkErr))
+			return cleanup(fmt.Errorf("check completed backup sidecar %s: %w", path, checkErr))
 		}
 		if exists {
-			return fail(fmt.Errorf("completed backup left sidecar %s", path))
+			return cleanup(fmt.Errorf("completed backup left sidecar %s", path))
 		}
 	}
 
 	info, err := os.Stat(outputPath)
 	if err != nil {
-		return fail(fmt.Errorf("stat completed backup: %w", err))
+		return cleanup(fmt.Errorf("stat completed backup: %w", err))
 	}
 	result = BackupResult{DB: sourcePath, Output: outputPath, Bytes: info.Size()}
 	return result, nil
@@ -163,12 +150,7 @@ func runOnlineBackup(ctx context.Context, db *sql.DB, outputPath string) error {
 		if err != nil {
 			return fmt.Errorf("initialize online backup: %w", err)
 		}
-		finished := false
 		finish := func(cause error) error {
-			if finished {
-				return cause
-			}
-			finished = true
 			finishErr := backup.Finish()
 			if cause != nil && finishErr != nil {
 				return fmt.Errorf("%w (finish backup: %v)", cause, finishErr)
@@ -179,49 +161,20 @@ func runOnlineBackup(ctx context.Context, db *sql.DB, outputPath string) error {
 			return finishErr
 		}
 
-		busyRetries := 0
 		for {
 			if err := ctx.Err(); err != nil {
 				return finish(err)
 			}
 			more, stepErr := backup.Step(backupPageCount)
-			if stepErr == nil {
-				busyRetries = 0
-				if !more {
-					return finish(nil)
-				}
-				continue
-			}
-			if !isBusyOrLocked(stepErr) || busyRetries >= backupRetryMax {
+			if stepErr != nil {
 				return finish(stepErr)
 			}
-			busyRetries++
-			if err := waitForBackupRetry(ctx, busyRetries); err != nil {
-				return finish(err)
+			if !more {
+				return finish(nil)
 			}
+			continue
 		}
 	})
-}
-
-func waitForBackupRetry(ctx context.Context, attempt int) error {
-	delay := time.Duration(attempt*10) * time.Millisecond
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
-func isBusyOrLocked(err error) bool {
-	var sqliteErr *moderncsqlite.Error
-	if !errors.As(err, &sqliteErr) {
-		return false
-	}
-	code := sqliteErr.Code() & 0xff
-	return code == 5 || code == 6
 }
 
 func syncBackupOutput(path string) error {
@@ -295,25 +248,8 @@ func cleanupBackupOutputs(reservations map[string]backupOutputReservation) error
 	if closeErr := closeBackupReservations(reservations); closeErr != nil {
 		failures = append(failures, closeErr.Error())
 	}
-	for path, reservation := range reservations {
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", path, err))
-			continue
-		}
-		if reservation.info != nil && !os.SameFile(reservation.info, info) {
-			continue
-		}
-		if info.IsDir() {
-			failures = append(failures, fmt.Sprintf("%s: path is a directory", path))
-			continue
-		}
-		if err := os.Remove(path); err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", path, err))
-		}
+	if removeErr := removeBackupReservations(reservations); removeErr != nil {
+		failures = append(failures, removeErr.Error())
 	}
 	if len(failures) > 0 {
 		return errors.New(strings.Join(failures, "; "))
@@ -321,8 +257,14 @@ func cleanupBackupOutputs(reservations map[string]backupOutputReservation) error
 	return nil
 }
 
-func removeBackupReservations(reservations map[string]backupOutputReservation, paths []string) error {
+func removeBackupReservations(reservations map[string]backupOutputReservation, paths ...string) error {
 	var failures []string
+	if len(paths) == 0 {
+		paths = make([]string, 0, len(reservations))
+		for path := range reservations {
+			paths = append(paths, path)
+		}
+	}
 	for _, path := range paths {
 		reservation, ok := reservations[path]
 		if !ok {
@@ -337,6 +279,10 @@ func removeBackupReservations(reservations map[string]backupOutputReservation, p
 			continue
 		}
 		if reservation.info != nil && !os.SameFile(reservation.info, info) {
+			continue
+		}
+		if info.IsDir() {
+			failures = append(failures, fmt.Sprintf("%s: path is a directory", path))
 			continue
 		}
 		if err := os.Remove(path); err != nil {

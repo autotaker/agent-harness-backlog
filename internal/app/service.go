@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -12,25 +11,16 @@ import (
 
 // Backup creates a consistent online backup of the service database.
 func (s *Service) Backup(ctx context.Context, outputPath string) (sqlite.BackupResult, error) {
-	if s == nil || s.Store == nil {
-		return sqlite.BackupResult{}, errors.New("application store is nil")
-	}
 	return s.Store.Backup(ctx, outputPath)
 }
 
 // Doctor checks the service database using one read-only snapshot.
 func (s *Service) Doctor(ctx context.Context) (sqlite.DoctorReport, error) {
-	if s == nil || s.Store == nil {
-		return sqlite.DoctorReport{}, errors.New("application store is nil")
-	}
 	return s.Store.Doctor(ctx)
 }
 
 // CreateEpic creates an Epic.
 func (s *Service) CreateEpic(ctx context.Context, input CreateEpicInput) (domain.Epic, error) {
-	if s == nil || s.Store == nil {
-		return domain.Epic{}, errors.New("application store is nil")
-	}
 	now := s.now()
 	epic := domain.Epic{Title: input.Title, ShortDescription: input.ShortDescription, CreatedAt: now, UpdatedAt: now}
 	returnEpic := domain.Epic{}
@@ -44,25 +34,16 @@ func (s *Service) CreateEpic(ctx context.Context, input CreateEpicInput) (domain
 
 // GetEpic returns one Epic.
 func (s *Service) GetEpic(ctx context.Context, epicID int64) (domain.Epic, error) {
-	if s == nil || s.Store == nil {
-		return domain.Epic{}, errors.New("application store is nil")
-	}
 	return s.Store.GetEpic(ctx, epicID)
 }
 
 // ListEpics returns all Epics.
 func (s *Service) ListEpics(ctx context.Context) ([]domain.Epic, error) {
-	if s == nil || s.Store == nil {
-		return nil, errors.New("application store is nil")
-	}
 	return s.Store.ListEpics(ctx)
 }
 
 // UpdateEpic updates Epic metadata without changing its derived state.
 func (s *Service) UpdateEpic(ctx context.Context, epicID int64, input UpdateEpicInput) (domain.Epic, error) {
-	if s == nil || s.Store == nil {
-		return domain.Epic{}, errors.New("application store is nil")
-	}
 	var updated domain.Epic
 	err := s.Store.WithWriteTx(ctx, func(tx *sqlite.Tx) error {
 		current, err := tx.GetEpicTx(ctx, epicID)
@@ -90,9 +71,6 @@ func (s *Service) UpdateEpic(ctx context.Context, epicID int64, input UpdateEpic
 // CreateBacklog creates an open Backlog and its sequence-one created event.
 func (s *Service) CreateBacklog(ctx context.Context, input CreateBacklogInput) (MutationResult, error) {
 	var result MutationResult
-	if s == nil || s.Store == nil {
-		return result, errors.New("application store is nil")
-	}
 	if err := validateActor(input.Actor); err != nil {
 		return result, err
 	}
@@ -111,10 +89,7 @@ func (s *Service) CreateBacklog(ctx context.Context, input CreateBacklogInput) (
 			return err
 		}
 		payload := domain.CreatedV1{EpicID: backlog.EpicID, Title: backlog.Title, Description: backlog.Description, Status: backlog.Status, Assignee: backlog.Assignee}
-		event, err := domain.NewEvent(backlog.ID, 1, domain.EventCreated, input.Actor, now, payload)
-		if err != nil {
-			return err
-		}
+		event := mustNewEvent(backlog.ID, 1, domain.EventCreated, input.Actor, now, payload)
 		event, err = tx.InsertEvent(ctx, event)
 		if err != nil {
 			return err
@@ -128,17 +103,11 @@ func (s *Service) CreateBacklog(ctx context.Context, input CreateBacklogInput) (
 
 // GetBacklog returns one Backlog with derived availability.
 func (s *Service) GetBacklog(ctx context.Context, backlogID int64) (domain.Backlog, error) {
-	if s == nil || s.Store == nil {
-		return domain.Backlog{}, errors.New("application store is nil")
-	}
 	return s.Store.GetBacklog(ctx, backlogID)
 }
 
 // ListBacklogs returns Backlogs matching a store-level filter.
 func (s *Service) ListBacklogs(ctx context.Context, filter sqlite.BacklogFilter) ([]domain.Backlog, error) {
-	if s == nil || s.Store == nil {
-		return nil, errors.New("application store is nil")
-	}
 	return s.Store.ListBacklogs(ctx, filter)
 }
 
@@ -149,20 +118,10 @@ func (s *Service) UpdateBacklog(ctx context.Context, input UpdateBacklogInput) (
 		return result, err
 	}
 	result, err := s.mutateBacklog(ctx, input.BacklogID, input.IfVersion, input.Actor, func(tx *sqlite.Tx, current domain.Backlog, now time.Time) (domain.Backlog, []eventSpec, error) {
-		next := current
-		if input.Title != nil {
-			next.Title = *input.Title
-		}
-		if input.Description != nil {
-			next.Description = *input.Description
+		if err := validateBacklogEpicChange(current, input); err != nil {
+			return domain.Backlog{}, nil, err
 		}
 		if input.EpicID != nil && *input.EpicID != current.EpicID {
-			if current.Status != domain.StatusOpen {
-				return domain.Backlog{}, nil, domain.ErrTerminal
-			}
-			if err := domain.ValidateID("epic_id", *input.EpicID); err != nil {
-				return domain.Backlog{}, nil, err
-			}
 			if _, err := tx.GetEpicTx(ctx, *input.EpicID); err != nil {
 				return domain.Backlog{}, nil, err
 			}
@@ -170,28 +129,9 @@ func (s *Service) UpdateBacklog(ctx context.Context, input UpdateBacklogInput) (
 			if err != nil {
 				return domain.Backlog{}, nil, err
 			}
-			if hasDependencies {
-				return domain.Backlog{}, nil, fmt.Errorf("%w: Backlog has dependencies", domain.ErrInvalidInput)
-			}
-			inputEpic := *input.EpicID
-			next.EpicID = inputEpic
+			return planBacklogUpdate(current, input, hasDependencies, now)
 		}
-		nextEvents := make([]eventSpec, 0, 2)
-		if next.EpicID != current.EpicID {
-			nextEvents = append(nextEvents, eventSpec{Type: domain.EventEpicChanged, Payload: domain.EpicChangedV1{From: current.EpicID, To: next.EpicID}})
-		}
-		metadata := domain.MetadataChangesV1{}
-		if next.Title != current.Title {
-			metadata.Title = &domain.FieldChangeV1{From: current.Title, To: next.Title}
-		}
-		if next.Description != current.Description {
-			metadata.Description = &domain.FieldChangeV1{From: current.Description, To: next.Description}
-		}
-		if metadata.Title != nil || metadata.Description != nil {
-			nextEvents = append(nextEvents, eventSpec{Type: domain.EventMetadataChanged, Payload: domain.MetadataChangedV1{Changes: metadata}})
-		}
-		next.UpdatedAt = now
-		return next, nextEvents, nil
+		return planBacklogUpdate(current, input, false, now)
 	})
 	return result, err
 }
@@ -273,44 +213,107 @@ func (s *Service) lifecycle(ctx context.Context, input LifecycleInput, action do
 		return result, err
 	}
 	result, err := s.mutateBacklog(ctx, input.BacklogID, input.IfVersion, input.Actor, func(tx *sqlite.Tx, current domain.Backlog, now time.Time) (domain.Backlog, []eventSpec, error) {
-		nextStatus, err := current.Status.Transition(action)
-		if err != nil {
+		// Preserve the existing transition-before-I/O ordering and error behavior.
+		if _, err := current.Status.Transition(action); err != nil {
 			return domain.Backlog{}, nil, err
 		}
+		blocked := false
 		if action == domain.ActionStart {
-			blocked, err := tx.HasUnsatisfiedDependencies(ctx, current.ID)
+			var err error
+			blocked, err = tx.HasUnsatisfiedDependencies(ctx, current.ID)
 			if err != nil {
 				return domain.Backlog{}, nil, err
 			}
-			if blocked {
-				return domain.Backlog{}, nil, domain.ErrDependenciesUnsatisfied
-			}
-			if current.Assignee != nil && *current.Assignee != input.Actor {
-				return domain.Backlog{}, nil, domain.ErrAssigneeConflict
-			}
 		}
-		next := current
-		next.Status = nextStatus
-		next.ClosedAt = nil
-		if nextStatus.IsTerminal() {
-			closedAt := now
-			next.ClosedAt = &closedAt
-		}
-		next.UpdatedAt = now
-		events := make([]eventSpec, 0, 2)
-		if action == domain.ActionStart && current.Assignee == nil {
-			assignee := input.Actor
-			next.Assignee = &assignee
-			events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: nil, To: &assignee}})
-		}
-		events = append(events, eventSpec{Type: domain.EventStatusChanged, Payload: domain.StatusChangedV1{From: current.Status, To: nextStatus, Reason: input.Reason}})
-		if action == domain.ActionRelease && input.Unassign && current.Assignee != nil {
-			events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: current.Assignee, To: nil}})
-			next.Assignee = nil
-		}
-		return next, events, nil
+		return planLifecycle(current, input, action, blocked, now)
 	})
 	return result, err
+}
+
+func planLifecycle(current domain.Backlog, input LifecycleInput, action domain.LifecycleAction, blocked bool, now time.Time) (domain.Backlog, []eventSpec, error) {
+	nextStatus, err := current.Status.Transition(action)
+	if err != nil {
+		return domain.Backlog{}, nil, err
+	}
+	if action == domain.ActionStart {
+		if blocked {
+			return domain.Backlog{}, nil, domain.ErrDependenciesUnsatisfied
+		}
+		if current.Assignee != nil && *current.Assignee != input.Actor {
+			return domain.Backlog{}, nil, domain.ErrAssigneeConflict
+		}
+	}
+	if err := domain.ValidateReason(input.Reason); err != nil {
+		return domain.Backlog{}, nil, err
+	}
+
+	next := current
+	next.Status = nextStatus
+	next.ClosedAt = nil
+	if nextStatus.IsTerminal() {
+		closedAt := now
+		next.ClosedAt = &closedAt
+	}
+	next.UpdatedAt = now
+	events := make([]eventSpec, 0, 2)
+	if action == domain.ActionStart && current.Assignee == nil {
+		assignee := input.Actor
+		next.Assignee = &assignee
+		events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: nil, To: &assignee}})
+	}
+	events = append(events, eventSpec{Type: domain.EventStatusChanged, Payload: domain.StatusChangedV1{From: current.Status, To: nextStatus, Reason: input.Reason}})
+	if action == domain.ActionRelease && input.Unassign && current.Assignee != nil {
+		events = append(events, eventSpec{Type: domain.EventAssigned, Payload: domain.AssignedV1{From: current.Assignee, To: nil}})
+		next.Assignee = nil
+	}
+	return next, events, nil
+}
+
+func planBacklogUpdate(current domain.Backlog, input UpdateBacklogInput, hasDependencies bool, now time.Time) (domain.Backlog, []eventSpec, error) {
+	if err := validateBacklogEpicChange(current, input); err != nil {
+		return domain.Backlog{}, nil, err
+	}
+
+	next := current
+	if input.Title != nil {
+		next.Title = *input.Title
+	}
+	if input.Description != nil {
+		next.Description = *input.Description
+	}
+	if input.EpicID != nil && *input.EpicID != current.EpicID {
+		if hasDependencies {
+			return domain.Backlog{}, nil, fmt.Errorf("%w: Backlog has dependencies", domain.ErrInvalidInput)
+		}
+		next.EpicID = *input.EpicID
+	}
+
+	events := make([]eventSpec, 0, 2)
+	if next.EpicID != current.EpicID {
+		events = append(events, eventSpec{Type: domain.EventEpicChanged, Payload: domain.EpicChangedV1{From: current.EpicID, To: next.EpicID}})
+	}
+	metadata := domain.MetadataChangesV1{}
+	if next.Title != current.Title {
+		metadata.Title = &domain.FieldChangeV1{From: current.Title, To: next.Title}
+	}
+	if next.Description != current.Description {
+		metadata.Description = &domain.FieldChangeV1{From: current.Description, To: next.Description}
+	}
+	if metadata.Title != nil || metadata.Description != nil {
+		events = append(events, eventSpec{Type: domain.EventMetadataChanged, Payload: domain.MetadataChangedV1{Changes: metadata}})
+	}
+	next.UpdatedAt = now
+	return next, events, nil
+}
+
+func validateBacklogEpicChange(current domain.Backlog, input UpdateBacklogInput) error {
+	if input.EpicID == nil || *input.EpicID == current.EpicID {
+		return nil
+	}
+	if current.Status != domain.StatusOpen {
+		return domain.ErrTerminal
+	}
+	return domain.ValidateID("epic_id", *input.EpicID)
 }
 
 // AddDependency adds a same-Epic, non-cyclic prerequisite edge.
@@ -378,9 +381,6 @@ func (s *Service) RemoveDependency(ctx context.Context, input DependencyInput) (
 
 // ListDependencies returns a Backlog's prerequisites.
 func (s *Service) ListDependencies(ctx context.Context, backlogID int64) ([]domain.Dependency, error) {
-	if s == nil || s.Store == nil {
-		return nil, errors.New("application store is nil")
-	}
 	return s.Store.ListDependencies(ctx, backlogID)
 }
 
@@ -388,6 +388,9 @@ func (s *Service) ListDependencies(ctx context.Context, backlogID int64) ([]doma
 func (s *Service) Comment(ctx context.Context, input CommentInput) (MutationResult, error) {
 	var result MutationResult
 	if err := validateActor(input.Actor); err != nil {
+		return result, err
+	}
+	if _, err := domain.EncodePayload(domain.EventCommented, domain.CommentedV1{Body: input.Body, Kind: input.Kind}); err != nil {
 		return result, err
 	}
 	result, err := s.mutateBacklog(ctx, input.BacklogID, input.IfVersion, input.Actor, func(_ *sqlite.Tx, current domain.Backlog, now time.Time) (domain.Backlog, []eventSpec, error) {
@@ -400,18 +403,7 @@ func (s *Service) Comment(ctx context.Context, input CommentInput) (MutationResu
 
 // Events returns events matching a store-level filter.
 func (s *Service) Events(ctx context.Context, filter sqlite.EventFilter) ([]domain.Event, error) {
-	if s == nil || s.Store == nil {
-		return nil, errors.New("application store is nil")
-	}
 	return s.Store.ListEvents(ctx, filter)
-}
-
-// Query executes a guarded read-only query.
-func (s *Service) Query(ctx context.Context, input QueryInput) (sqlite.QueryResult, error) {
-	if s == nil || s.Store == nil {
-		return sqlite.QueryResult{}, errors.New("application store is nil")
-	}
-	return s.Store.Query(ctx, input.Statement, sqlite.QueryOptions{MaxRows: input.MaxRows})
 }
 
 type eventSpec struct {
@@ -445,10 +437,8 @@ func (s *Service) mutateBacklog(ctx context.Context, backlogID int64, expectedVe
 		}
 		events := make([]domain.Event, 0, len(specs))
 		for offset, spec := range specs {
-			event, err := domain.NewEvent(current.ID, current.Version+int64(offset)+1, spec.Type, actor, now, spec.Payload)
-			if err != nil {
-				return err
-			}
+			event := mustNewEvent(current.ID, current.Version+int64(offset)+1, spec.Type, actor, now, spec.Payload)
+			var err error
 			event, err = tx.InsertEvent(ctx, event)
 			if err != nil {
 				return err
@@ -464,17 +454,19 @@ func (s *Service) mutateBacklog(ctx context.Context, backlogID int64, expectedVe
 }
 
 func (s *Service) write(ctx context.Context, fn func(*sqlite.Tx) error) error {
-	if s == nil || s.Store == nil {
-		return errors.New("application store is nil")
-	}
 	return s.Store.WithWriteTx(ctx, fn)
 }
 
 func (s *Service) now() time.Time {
-	if s == nil || s.Now == nil {
-		return time.Now().UTC()
-	}
 	return s.Now().UTC()
+}
+
+func mustNewEvent(backlogID, sequence int64, eventType domain.EventType, actor string, occurredAt time.Time, payload any) domain.Event {
+	event, err := domain.NewEvent(backlogID, sequence, eventType, actor, occurredAt, payload)
+	if err != nil {
+		panic(fmt.Sprintf("application event invariant: %v", err))
+	}
+	return event
 }
 
 func validateActor(actor string) error { return domain.ValidateActor("actor", actor) }

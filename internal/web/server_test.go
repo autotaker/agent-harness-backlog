@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -17,7 +16,6 @@ type testReadModel struct {
 	epics             []Epic
 	backlogs          []Backlog
 	detail            BacklogDetail
-	dependencies      DependencyPage
 	events            []Event
 	epicQueries       []EpicQuery
 	filterEpics       bool
@@ -57,10 +55,6 @@ func (model *testReadModel) ListBacklogs(_ context.Context, query BacklogQuery) 
 
 func (model *testReadModel) GetBacklog(context.Context, int64) (BacklogDetail, error) {
 	return model.detail, nil
-}
-
-func (model *testReadModel) ListDependencies(context.Context, int64, PageQuery) (DependencyPage, error) {
-	return model.dependencies, nil
 }
 
 func (model *testReadModel) ListEvents(_ context.Context, query EventQuery) (EventPage, error) {
@@ -110,10 +104,6 @@ func testProvider() *testReadModel {
 			ReverseDependencies: []Dependency{{ID: 4, Title: "Reverse", Status: "open", Satisfied: false}},
 			Events:              []Event{event},
 		},
-		dependencies: DependencyPage{
-			Dependencies:        []Dependency{{ID: 3, Title: "Dependency", Status: "done", Satisfied: true}},
-			ReverseDependencies: []Dependency{{ID: 4, Title: "Reverse", Status: "open", Satisfied: false}},
-		},
 		events: []Event{event},
 	}
 }
@@ -162,11 +152,7 @@ func TestServerRoutesAndSecurityHeaders(t *testing.T) {
 	}{
 		{name: "index", path: "/"},
 		{name: "backlog detail", path: "/backlogs/1"},
-		{name: "epics", path: "/api/v1/epics"},
-		{name: "backlogs", path: "/api/v1/backlogs"},
-		{name: "backlog detail api", path: "/api/v1/backlogs/1"},
-		{name: "dependencies", path: "/api/v1/backlogs/1/dependencies"},
-		{name: "events", path: "/api/v1/events"},
+		{name: "epics", path: "/epics"},
 		{name: "health", path: "/healthz"},
 	}
 	for _, test := range tests {
@@ -190,10 +176,116 @@ func TestServerRoutesAndSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestServerDoesNotExposeAPIRoutes(t *testing.T) {
+	handler := testHandler(t, testProvider())
+	paths := []string{
+		"/api/v1/epics",
+		"/api/v1/backlogs",
+		"/api/v1/backlogs/1",
+		"/api/v1/backlogs/1/dependencies",
+		"/api/v1/events",
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("GET %s status = %d, want %d", path, recorder.Code, http.StatusNotFound)
+			}
+			if strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
+				t.Fatalf("GET %s still has a JSON response", path)
+			}
+		})
+	}
+}
+
+func TestNewServerPanicsOnNilProvider(t *testing.T) {
+	assertPanics(t, func() {
+		_, _ = NewServer(nil, WithAddress("127.0.0.1:0"))
+	})
+}
+
+func TestNewServerPanicsOnTypedNilProvider(t *testing.T) {
+	var model *testReadModel
+	assertPanics(t, func() {
+		_, _ = NewServer(model, WithAddress("127.0.0.1:0"))
+	})
+}
+
+func TestNewServerPanicsOnNilOption(t *testing.T) {
+	assertPanics(t, func() {
+		_, _ = NewServer(testProvider(), nil)
+	})
+}
+
+func TestRenderTemplatePanicsOnMissingTemplate(t *testing.T) {
+	server, err := NewServer(testProvider(), WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPanics(t, func() {
+		server.renderTemplate(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), http.StatusOK, "missing.html", struct{}{})
+	})
+}
+
+func TestHandleStaticPanicsOnMissingAsset(t *testing.T) {
+	server, err := NewServer(testProvider(), WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPanics(t, func() {
+		server.handleStatic(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), "missing.asset", "application/octet-stream")
+	})
+}
+
+func TestServerDoesNotPanicOnResponseWriterError(t *testing.T) {
+	server, err := NewServer(testProvider(), WithAddress("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &errorResponseWriter{header: make(http.Header)}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("ServeHTTP panicked on writer error: %v", recovered)
+		}
+	}()
+	server.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+}
+
+func TestReloadUsesGETLinksWithoutAPIRefresh(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "dashboard", path: "/?view=list&q=needle", want: `href="/?event_view=rich&amp;order=desc&amp;q=needle&amp;view=list"`},
+		{name: "epics", path: "/epics?q=needle", want: `href="/epics?q=needle"`},
+		{name: "detail", path: "/backlogs/1?event_view=json", want: `href="/backlogs/1?event_view=json"`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			testHandler(t, testProvider()).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d; body=%s", test.path, recorder.Code, recorder.Body.String())
+			}
+			body := recorder.Body.String()
+			for _, marker := range []string{"data-api-refresh", "data-reload", "data-client-status", "/api/v1/"} {
+				if strings.Contains(body, marker) {
+					t.Errorf("response still contains %q", marker)
+				}
+			}
+			if !strings.Contains(body, test.want) {
+				t.Errorf("response does not contain reload link %q", test.want)
+			}
+		})
+	}
+}
+
 func TestServerEscapesUntrustedHTML(t *testing.T) {
 	model := testProvider()
 	handler := testHandler(t, model)
-	for _, requestPath := range []string{"/", "/backlogs/1", "/backlogs/1?event_view=json", "/backlogs/1?raw=1"} {
+	for _, requestPath := range []string{"/", "/backlogs/1", "/backlogs/1?event_view=json"} {
 		t.Run(requestPath, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, requestPath, nil))
@@ -208,7 +300,7 @@ func TestServerEscapesUntrustedHTML(t *testing.T) {
 			if requestPath != "/" {
 				escapedValues = append(escapedValues, "&lt;img src=x&gt;")
 			}
-			if strings.Contains(requestPath, "event_view=json") || strings.Contains(requestPath, "raw=1") {
+			if strings.Contains(requestPath, "event_view=json") {
 				escapedValues = append(escapedValues, "&lt;/code&gt;")
 			}
 			for _, escaped := range escapedValues {
@@ -220,9 +312,25 @@ func TestServerEscapesUntrustedHTML(t *testing.T) {
 	}
 }
 
+func TestLegacyRawQueryDoesNotSelectJSON(t *testing.T) {
+	handler := testHandler(t, testProvider())
+	for _, query := range []string{"raw=1", "raw=true"} {
+		t.Run(query, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/backlogs/1?"+query, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET /backlogs/1?%s status = %d", query, recorder.Code)
+			}
+			if strings.Contains(recorder.Body.String(), `data-json-code`) {
+				t.Fatalf("legacy %s query selected JSON view", query)
+			}
+		})
+	}
+}
+
 func TestServerRejectsMutationMethods(t *testing.T) {
 	handler := testHandler(t, testProvider())
-	paths := []string{"/", "/epics", "/api/v1/backlogs", "/api/v1/backlogs/1", "/api/v1/backlogs/1/dependencies", "/healthz"}
+	paths := []string{"/", "/epics", "/backlogs/1", "/healthz"}
 	methods := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 	for _, method := range methods {
 		for _, requestPath := range paths {
@@ -299,31 +407,6 @@ func TestIndexFilterFormPreservesViewAndDisclosesTimelineFilters(t *testing.T) {
 				t.Errorf("timeline filter disclosure open = %t, want %t; tag=%q", gotOpen, test.wantOpen, detailsTag)
 			}
 		})
-	}
-}
-
-func TestServerAPISchemaAndInvalidQuery(t *testing.T) {
-	handler := testHandler(t, testProvider())
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/backlogs?limit=0", nil))
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("invalid limit status = %d, want %d", recorder.Code, http.StatusBadRequest)
-	}
-
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/backlogs", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("backlogs status = %d", recorder.Code)
-	}
-	var page BacklogPage
-	if err := json.NewDecoder(recorder.Body).Decode(&page); err != nil {
-		t.Fatalf("decode backlog page: %v", err)
-	}
-	if len(page.Items) != 1 || page.Items[0].ID != 1 {
-		t.Fatalf("backlog page = %#v", page)
-	}
-	if got := recorder.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
-		t.Errorf("JSON Content-Type = %q", got)
 	}
 }
 
@@ -414,34 +497,6 @@ func TestEventPresentationClassifiesSchemasAndPrettyPrintsJSON(t *testing.T) {
 	}
 	if views[3].RawJSON != "not-json" || views[3].PresentationState != "invalid" {
 		t.Fatalf("invalid JSON presentation = %#v", views[3])
-	}
-}
-
-func TestEventAPIIncludesPresentationAndUTCValue(t *testing.T) {
-	model := testProvider()
-	model.events = []Event{{
-		ID: 10, BacklogID: 1, EpicID: 2, Actor: "worker", EventType: "status_changed", PayloadVersion: 1,
-		Payload: `{"from":"open","to":"in_progress"}`, OccurredAt: "2026-08-23T02:03:04+02:00",
-	}}
-	handler := testHandler(t, model)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/events", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("GET events status = %d; body=%s", recorder.Code, recorder.Body.String())
-	}
-	var page EventPage
-	if err := json.NewDecoder(recorder.Body).Decode(&page); err != nil {
-		t.Fatalf("decode event page: %v", err)
-	}
-	if len(page.Items) != 1 {
-		t.Fatalf("event page = %#v", page)
-	}
-	event := page.Items[0]
-	if event.PayloadVersion != 1 || event.Presentation.State != "known" || event.Presentation.Summary != "Open → In Progress" {
-		t.Fatalf("event presentation = %#v", event)
-	}
-	if event.OccurredAt != "2026-08-23T00:03:04Z" {
-		t.Fatalf("occurred_at = %q, want UTC RFC3339", event.OccurredAt)
 	}
 }
 
@@ -574,4 +629,70 @@ func TestEpicsPageSearchMatchesCanonicalIDWithoutBroadening(t *testing.T) {
 	if len(model.backlogQueries) != 1 || model.backlogQueries[0].EpicID == nil || *model.backlogQueries[0].EpicID != 9 {
 		t.Fatalf("child backlog queries = %#v", model.backlogQueries)
 	}
+}
+
+func TestPureViewProjectionsPreserveOrderingAndPagination(t *testing.T) {
+	query := EpicQuery{PageQuery: PageQuery{Limit: 1}, Search: ""}
+	page := EpicPage{Items: []Epic{{ID: 2, Title: "Second"}, {ID: 1, Title: "First"}}, NextCursor: "epic-next"}
+	children := map[int64]BacklogPage{
+		2: {Items: []Backlog{
+			{ID: 4, Status: "done", Title: "Done"},
+			{ID: 3, Status: "open", Title: "Open"},
+		}, NextCursor: "child-next"},
+	}
+	view := makeEpicsView(query, page, children)
+	if len(view.Cards) != 2 || view.Cards[0].ID != 2 || view.Cards[1].ID != 1 {
+		t.Fatalf("epic projection = %#v", view.Cards)
+	}
+	if got := view.Cards[0].Backlogs[0].DisplayID; got != "BL-3" {
+		t.Fatalf("child ordering = %q, want BL-3", got)
+	}
+	if !view.Cards[0].HasMoreBacklogs || view.Cards[0].AllBacklogsURL != "/?view=list&epic=2" {
+		t.Fatalf("child pagination = %#v", view.Cards[0])
+	}
+	if !view.Page.HasNext || view.Page.NextURL != "/epics?cursor=epic-next" {
+		t.Fatalf("epic pagination = %#v", view.Page)
+	}
+}
+
+func TestMakeIndexViewUsesOnlySuppliedProjectionData(t *testing.T) {
+	filters := parseIndexFilters(url.Values{"view": {"timeline"}, "event_view": {"json"}, "order": {"asc"}})
+	data := indexData{
+		Epics: EpicPage{Items: []Epic{{ID: 2, Title: "Epic"}}},
+		Timeline: EventPage{Items: []Event{{
+			ID: 1, BacklogID: 3, BacklogTitle: "Backlog", EventType: "future", PayloadVersion: 7,
+			Payload: `{}`, OccurredAt: "2026-08-23T00:00:00Z",
+		}}},
+	}
+	view := makeIndexView(filters, data)
+	if len(view.Epics) != 1 || view.Epics[0].Value != "2" {
+		t.Fatalf("epic options = %#v", view.Epics)
+	}
+	if len(view.Events) != 1 || view.EventView != "json" || view.EventGroups[0].Events[0].PresentationState != "unknown" {
+		t.Fatalf("timeline projection = %#v", view)
+	}
+}
+
+func assertPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("function did not panic")
+		}
+	}()
+	fn()
+}
+
+type errorResponseWriter struct {
+	header http.Header
+}
+
+func (writer *errorResponseWriter) Header() http.Header {
+	return writer.header
+}
+
+func (writer *errorResponseWriter) WriteHeader(int) {}
+
+func (*errorResponseWriter) Write([]byte) (int, error) {
+	return 0, errors.New("response writer failed")
 }

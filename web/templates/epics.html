@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <main id="main-content" class="page-container epics-page" data-page="epics" data-api-refresh="/api/v1/epics?limit=1">
+    <main id="main-content" class="page-container epics-page" data-page="epics">
       <header class="page-heading">
         <div>
           <p class="eyebrow">Read-only workspace</p>
@@ -28,7 +28,7 @@
           <p class="page-intro">Review epic descriptions and the first linked tasks. Use the dashboard for the complete backlog list.</p>
         </div>
         <div class="page-actions">
-          <button type="button" class="button button--secondary" data-reload>{{template "icon-refresh" .}} <span>Reload</span></button>
+          <a class="button button--secondary" href="{{.ReloadURL}}">{{template "icon-refresh" .}} <span>Reload</span></a>
         </div>
       </header>
 
@@ -89,7 +89,6 @@
         </nav>
       {{end}}
 
-      <p class="client-status" data-client-status role="status" aria-live="polite"></p>
     </main>
   </body>
 </html>

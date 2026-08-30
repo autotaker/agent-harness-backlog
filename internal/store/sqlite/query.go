@@ -31,16 +31,14 @@ type QueryResult struct {
 
 // Query executes one SELECT/WITH statement against a query-only connection.
 func (s *Store) Query(ctx context.Context, statement string, options QueryOptions) (QueryResult, error) {
-	if s == nil || s.db == nil {
-		return QueryResult{}, errors.New("store is nil")
-	}
+	db := s.requireReader()
 	if err := ValidateReadOnlyQuery(statement); err != nil {
 		return QueryResult{}, err
 	}
 	if options.MaxRows < 0 {
 		return QueryResult{}, errors.New("max rows must not be negative")
 	}
-	rows, err := s.db.QueryContext(ctx, statement)
+	rows, err := db.QueryContext(ctx, statement)
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("execute query: %w", err)
 	}

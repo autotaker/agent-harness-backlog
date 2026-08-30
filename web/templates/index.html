@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <main id="main-content" class="page-container" data-page="dashboard" data-api-refresh="/api/v1/backlogs?limit=1">
+    <main id="main-content" class="page-container" data-page="dashboard">
       <header class="page-heading">
         <div>
           <p class="eyebrow">Read-only workspace</p>
@@ -29,7 +29,7 @@
         </div>
         <div class="page-actions">
           <p class="last-updated">Last updated <time datetime="{{.LastUpdated.RFC3339}}" data-local-time data-last-updated>{{.LastUpdated.FallbackUTC}}</time></p>
-          <button type="button" class="button button--secondary" data-reload>{{template "icon-refresh" .}} <span>Reload</span></button>
+          <a class="button button--secondary" href="{{.ReloadURL}}">{{template "icon-refresh" .}} <span>Reload</span></a>
         </div>
       </header>
 
@@ -282,7 +282,6 @@
         {{end}}
       </section>
 
-      <p class="client-status" data-client-status role="status" aria-live="polite"></p>
     </main>
   </body>
 </html>
