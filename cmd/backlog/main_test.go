@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/autotaker/agent-harness-backlog/internal/cli"
@@ -15,7 +17,7 @@ func TestReportErrorSuppressesCompletedDoctorResult(t *testing.T) {
 	if err := os.WriteFile(database, []byte("not sqlite"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"--db", database, "doctor"}
+	args := []string{"--db", database, "--json", "doctor"}
 	var stdout, stderr bytes.Buffer
 	err := runWithStderr(args, &stdout, &stderr)
 	var exitErr *cli.ExitError
@@ -75,6 +77,48 @@ func TestReportErrorPreservesOtherDiagnostics(t *testing.T) {
 			}
 			if stderr.String() != test.want {
 				t.Fatalf("stderr = %q, want %q", stderr.String(), test.want)
+			}
+		})
+	}
+}
+
+func TestReportErrorJSONUsesErrorContract(t *testing.T) {
+	for _, formatArgs := range [][]string{
+		{"--json"},
+		{"--format", "json"},
+		{"--format=json"},
+	} {
+		t.Run(strings.Join(formatArgs, "-"), func(t *testing.T) {
+			database := filepath.Join(t.TempDir(), "backlog.db")
+			args := append([]string{"--db", database, "--actor", "qa"}, formatArgs...)
+			args = append(args, "evidence", "add", "BL-8", "--commit", "short")
+
+			var stdout, stderr bytes.Buffer
+			err := runWithStderr(args, &stdout, &stderr)
+			if stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("CLI before wrapper reporting wrote stdout=%q stderr=%q", stdout.String(), stderr.String())
+			}
+
+			if code := reportError(args, err, &stderr); code != 2 {
+				t.Fatalf("reported exit code = %d, want 2", code)
+			}
+			if got, want := stderr.String(), `{"error":{"code":2,"message":"invalid input: commit must be a complete commit hash"}}`+"\n"; got != want {
+				t.Fatalf("stderr = %q, want %q", got, want)
+			}
+			var envelope struct {
+				Error struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(stderr.Bytes(), &envelope); err != nil {
+				t.Fatalf("stderr is not one JSON error object: %v; stderr=%q", err, stderr.String())
+			}
+			if got, want := envelope.Error.Code, 2; got != want {
+				t.Fatalf("error code = %d, want %d", got, want)
+			}
+			if got, want := envelope.Error.Message, "invalid input: commit must be a complete commit hash"; got != want {
+				t.Fatalf("error message = %q, want %q", got, want)
 			}
 		})
 	}
