@@ -1,24 +1,19 @@
-# BL-59 QA acceptance report: Homebrew Tap and hosted smoke matrix
+# `BL-59` 品質保証受入報告: `Homebrew Tap` とホステッド検査マトリクス
 
-## Verdict
+## 判定
 
-**PASS for BL-59.** The published `autotaker/homebrew-tap` bootstrap pull request, its
-`v0.1.1` Formula, and the final GitHub-hosted smoke matrix satisfy the scoped acceptance
-conditions. This is an acceptance of the open bootstrap PR and its evidence; it is not a
-claim that the next-release dispatch has been exercised.
+`BL-59`は合格。公開済みの`autotaker/homebrew-tap`ブートストラップ・プルリクエスト、その`v0.1.1` `Formula`、最終の`GitHub`ホステッド検査マトリクスは、対象とした受入条件を満たす。これは未統合のブートストラップ`PR`とその証拠に対する受入れであり、次期リリースの割り当てと起動を実行済みとは扱わない。
 
-## Public target and exact identifiers
+## 公開対象と正確な識別子
 
-- Tap repository: `autotaker/homebrew-tap`
-- Pull request: [#1](https://github.com/autotaker/homebrew-tap/pull/1), head
-  `bootstrap/v0.1.1`; observed `OPEN` and `CLEAN`, not merged.
-- Final CI run: [33281656996](https://github.com/autotaker/homebrew-tap/actions/runs/33281656996)
-- Formula: [Formula/backlog.rb at bootstrap/v0.1.1](https://github.com/autotaker/homebrew-tap/blob/bootstrap/v0.1.1/Formula/backlog.rb)
-- Release: [v0.1.1](https://github.com/autotaker/agent-harness-backlog/releases/tag/v0.1.1)
-- Checksums: [checksums.txt](https://github.com/autotaker/agent-harness-backlog/releases/download/v0.1.1/checksums.txt)
+- `Tap`リポジトリ: `autotaker/homebrew-tap`
+- プルリクエスト: [#1](https://github.com/autotaker/homebrew-tap/pull/1)、先端は`bootstrap/v0.1.1`。確認時の状態は`OPEN`かつ`CLEAN`で、未統合だった。
+- 最終`CI`実行: [33281656996](https://github.com/autotaker/homebrew-tap/actions/runs/33281656996)
+- `Formula`: [`bootstrap/v0.1.1`の`Formula/backlog.rb`](https://github.com/autotaker/homebrew-tap/blob/bootstrap/v0.1.1/Formula/backlog.rb)
+- リリース: [`v0.1.1`](https://github.com/autotaker/agent-harness-backlog/releases/tag/v0.1.1)
+- チェックサム: [`checksums.txt`](https://github.com/autotaker/agent-harness-backlog/releases/download/v0.1.1/checksums.txt)
 
-The Formula version is the literal `0.1.1` and references exactly these four release
-assets, with each URL and SHA-256 matching the published `checksums.txt` entry:
+`Formula`の版はリテラル`0.1.1`であり、次の4つのリリース資産だけを参照する。各`URL`と`SHA-256`は公開済み`checksums.txt`の項目と一致した。
 
 ```text
 https://github.com/autotaker/agent-harness-backlog/releases/download/v0.1.1/backlog_0.1.1_darwin_arm64.tar.gz
@@ -27,19 +22,19 @@ https://github.com/autotaker/agent-harness-backlog/releases/download/v0.1.1/back
 https://github.com/autotaker/agent-harness-backlog/releases/download/v0.1.1/backlog_0.1.1_linux_arm64.tar.gz
 ```
 
-## Acceptance evidence
+## 受入れ証拠
 
-Previously recorded independent checks all passed:
+以前に記録された独立検査はすべて合格した。
 
-| Area | Command or observed check | Result |
+| 対象 | コマンドまたは確認内容 | 結果 |
 | --- | --- | --- |
-| Formula style and audit | `brew style Formula/backlog.rb`; `brew audit` for the Formula | PASS |
-| Release fidelity | SHA-256 of the four Formula assets compared with `checksums.txt` and Formula values | PASS |
-| Install and Formula test | Homebrew install of `backlog`; `brew test backlog` | PASS |
-| Local smoke | Installed `backlog version --json`, `init`, `serve`, and `GET /` checks | PASS; no unexpected runtime network access |
-| Hosted CI | Final run `33281656996` | PASS: all five required checks below |
+| `Formula`の書式と監査 | `brew style Formula/backlog.rb`、`Formula`に対する`brew audit` | `PASS` |
+| リリース忠実性 | 4資産の`SHA-256`を`checksums.txt`および`Formula`の値と比較 | `PASS` |
+| 導入と`Formula`試験 | `backlog`の`Homebrew`導入、`brew test backlog` | `PASS` |
+| ローカル起動確認 | 導入済み`backlog version --json`、`init`、`serve`、`GET /` | `PASS`。予期しない実行時ネットワーク通信なし |
+| ホステッド`CI` | 最終実行`33281656996` | `PASS`。下記の必須5検査すべてが合格 |
 
-The required checks in run `33281656996` are all green:
+実行`33281656996`の必須検査はすべて成功した。
 
 ```text
 formula-audit
@@ -49,17 +44,11 @@ smoke-linux-amd64  -> ubuntu-24.04, amd64
 smoke-linux-arm64  -> ubuntu-24.04-arm, arm64
 ```
 
-The Formula/update workflow inspection also confirmed PR-only update behavior: the
-Formula is not directly pushed to `main`, no automatic merge is performed, and the Tap
-`main` protection has exactly the five required contexts with strict status checks and
-administrator enforcement. No `Cask`, `kakesu-dev`, self-hosted runner, or direct Tap
-`main` update was used.
+`Formula`更新作業手順の確認では、`PR`だけで更新する動作も確認した。`Formula`を`main`へ直接プッシュせず、自動マージを行わず、`Tap`の`main`保護には厳格な状態検査と管理者への強制を含む必須5コンテキストだけが設定されていた。`Cask`、`kakesu-dev`、自己ホステッド実行環境、`Tap`の`main`への直接更新は使っていない。
 
-## Bounded verification and scope proof
+## 範囲限定の検証と範囲証明
 
-This final execution did not start a new network, build, dependency-install, or other
-long-running operation. It used the existing independent evidence above and performed
-only quick local inspection. The pre-edit commands and results were:
+今回の最終実行では、新しいネットワーク、ビルド、依存導入、その他の長時間処理を開始していない。上記の独立証拠を使い、短時間のローカル検査だけを行った。編集前のコマンドと結果は次のとおりである。
 
 ```text
 git status --short
@@ -78,10 +67,7 @@ prior qa progress, root decisions for instances
 01a04fea-b85d-7661-8cbb-74593aa601c6 and 01a04ff7-2998-7e62-b77b-d8f4b0fb2622
 ```
 
-After this report was written, `git status --short`, `git diff --name-only`, and
-`git diff --check` showed that the only QA artifact change is
-`qa/stage7/REPORT.md`; the two pre-existing source/documentation modifications remain
-present and untouched:
+この報告書の編集後、`git status --short`、`git diff --name-only`、`git diff --check`を実行し、`qa/stage7/REPORT.md`だけが`QA`の成果物変更であることを確認した。次の既存変更は保持し、触れていない。
 
 ```text
 M .github/workflows/release.yml
@@ -89,17 +75,10 @@ M docs/impl-plan/07-distribution.md
 M qa/stage7/REPORT.md
 ```
 
-## Limitations and pending conditions
+## 制限と未完了条件
 
-- PR #1 intentionally remains open and clean. Root must perform any later merge decision;
-  this QA execution did not merge it or direct-push to Tap `main`.
-- The source repository does not have `HOMEBREW_TAP_TOKEN` configured. Therefore the
-  source `repository_dispatch` path and next-release activation remain user follow-up;
-  they were not exercised or represented as completed by this report.
-- The source worktree changes in `.github/workflows/release.yml` and
-  `docs/impl-plan/07-distribution.md` were pre-existing and were preserved. No source,
-  Tap, Cask, config, or documentation file outside this report was modified by QA.
+- `PR #1`は意図どおり未統合かつクリーンな状態である。以後のマージ判断は統括役が行う。この受入れではマージや`Tap`の`main`への直接プッシュをしていない。
+- ソースリポジトリには`HOMEBREW_TAP_TOKEN`が設定されていない。そのため、ソース側の`repository_dispatch`経路と次期リリースの起動は利用者側の後続作業であり、実行済みとして扱っていない。
+- ソース作業木の`.github/workflows/release.yml`と`docs/impl-plan/07-distribution.md`の変更は既存だった。`QA`はそれらを保持し、この報告書以外のソース、`Tap`、`Cask`、設定、文書を変更していない。
 
-The pending dispatch/token condition does not fail BL-59’s bounded bootstrap PR and final
-hosted-matrix acceptance, but it must be resolved before claiming end-to-end next-release
-automation.
+`dispatch`とトークンの未完了条件は、`BL-59`の範囲限定されたブートストラップ`PR`と最終ホステッド検査の受入れを不合格にはしない。ただし、次期リリース自動化を端から端まで完了したと主張する前に解消が必要である。
