@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,13 +17,26 @@ func TestEvidenceCLIWarningOutputAndGitFreeList(t *testing.T) {
 	if stdout, stderr, err := runCLIForTest([]string{"--db", database, "init"}); err != nil || stdout == "" || stderr != "" {
 		t.Fatalf("init = stdout %q stderr %q err %v", stdout, stderr, err)
 	}
-	if _, _, err := runCLIForTest([]string{"--db", database, "epic", "create", "--title", "Evidence"}); err != nil {
-		t.Fatal(err)
+	stdout, stderr, err := runCLIForTest([]string{"--db", database, "epic", "create", "--title", "Evidence", "--json"})
+	if err != nil || stderr != "" {
+		t.Fatalf("epic create = stdout %q stderr %q err %v", stdout, stderr, err)
 	}
-	if _, _, err := runCLIForTest([]string{"--db", database, "create", "--epic", "EP-1", "--title", "tracked", "--assignee", "worker", "--actor", "worker"}); err != nil {
-		t.Fatal(err)
+	var epic epicView
+	if err := json.Unmarshal([]byte(stdout), &epic); err != nil {
+		t.Fatalf("decode epic create: %v", err)
 	}
-	stdout, stderr, err := runCLIForTest([]string{"--db", database, "start", "BL-1", "--actor", "worker", "--json"})
+	epicID := "EP-" + strconv.FormatInt(epic.ID, 10)
+
+	stdout, stderr, err = runCLIForTest([]string{"--db", database, "create", "--epic", epicID, "--title", "tracked", "--assignee", "worker", "--actor", "worker", "--json"})
+	if err != nil || stderr != "" {
+		t.Fatalf("create tracked = stdout %q stderr %q err %v", stdout, stderr, err)
+	}
+	var created mutationView
+	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
+		t.Fatalf("decode tracked create: %v", err)
+	}
+	backlogID := "BL-" + strconv.FormatInt(created.Backlog.ID, 10)
+	stdout, stderr, err = runCLIForTest([]string{"--db", database, "start", backlogID, "--actor", "worker", "--json"})
 	if err != nil || stderr != "" {
 		t.Fatalf("start = stdout %q stderr %q err %v", stdout, stderr, err)
 	}
@@ -46,23 +60,31 @@ func TestEvidenceCLIWarningOutputAndGitFreeList(t *testing.T) {
 	if _, ok := startPayload["start_head"]; !ok {
 		t.Fatalf("start payload = %#v, want start_head", startPayload)
 	}
-	_, _, err = runCLIForTest([]string{"--db", database, "evidence", "add", "BL-1", "--commit", "short", "--actor", "worker"})
+	_, _, err = runCLIForTest([]string{"--db", database, "evidence", "add", backlogID, "--commit", "short", "--actor", "worker"})
 	assertExitCode(t, err, 2)
 
 	writeCLIFile(t, root, "overlap.txt", "first\n")
 	cliGitOutput(t, root, "add", "overlap.txt")
 	cliGitOutput(t, root, "commit", "-m", "first")
 	firstCommit := cliGitOutput(t, root, "rev-parse", "HEAD")
-	if _, stderr, err := runCLIForTest([]string{"--db", database, "evidence", "add", "BL-1", "--commit", firstCommit, "--actor", "root", "--json"}); err != nil || stderr != "" {
+	stdout, stderr, err = runCLIForTest([]string{"--db", database, "evidence", "add", backlogID, "--commit", firstCommit, "--actor", "root", "--json"})
+	if err != nil || stderr != "" {
 		t.Fatalf("first evidence stderr %q err %v", stderr, err)
 	}
+	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
+		t.Fatalf("decode first evidence: %v", err)
+	}
+	if len(created.Events) != 1 {
+		t.Fatalf("first evidence events = %#v, want one event", created.Events)
+	}
+	firstEvidenceSequence := created.Events[0].Sequence
 
 	writeCLIFile(t, root, "overlap.txt", "second\n")
 	cliGitOutput(t, root, "add", "overlap.txt")
 	cliGitOutput(t, root, "commit", "-m", "second")
 	secondCommit := cliGitOutput(t, root, "rev-parse", "HEAD")
 	writeCLIFile(t, root, "overlap.txt", "local follow-up\n")
-	stdout, stderr, err = runCLIForTest([]string{"--db", database, "evidence", "add", "BL-1", "--commit", secondCommit, "--actor", "root", "--json"})
+	stdout, stderr, err = runCLIForTest([]string{"--db", database, "evidence", "add", backlogID, "--commit", secondCommit, "--actor", "root", "--json"})
 	if err != nil {
 		t.Fatalf("overlap evidence error = %v", err)
 	}
@@ -74,7 +96,7 @@ func TestEvidenceCLIWarningOutputAndGitFreeList(t *testing.T) {
 		t.Fatalf("overlap warning leaked into stdout: %q", stdout)
 	}
 
-	stdout, stderr, err = runCLIForTest([]string{"--quiet", "--db", database, "evidence", "replace", "BL-1", "--supersedes", "3", "--commit", secondCommit, "--actor", "root", "--json"})
+	stdout, stderr, err = runCLIForTest([]string{"--quiet", "--db", database, "evidence", "replace", backlogID, "--supersedes", strconv.FormatInt(firstEvidenceSequence, 10), "--commit", secondCommit, "--actor", "root", "--json"})
 	if err != nil || stderr != wantWarning {
 		t.Fatalf("quiet replacement = stdout %q stderr %q err %v, want warning", stdout, stderr, err)
 	}
@@ -83,7 +105,7 @@ func TestEvidenceCLIWarningOutputAndGitFreeList(t *testing.T) {
 	if err := os.Setenv("PATH", ""); err != nil {
 		t.Fatal(err)
 	}
-	listed, listStderr, listErr := runCLIForTest([]string{"--db", database, "evidence", "list", "BL-1", "--json"})
+	listed, listStderr, listErr := runCLIForTest([]string{"--db", database, "evidence", "list", backlogID, "--json"})
 	if err := os.Setenv("PATH", originalPath); err != nil {
 		t.Fatal(err)
 	}
@@ -102,19 +124,24 @@ func TestEvidenceCLIWarningOutputAndGitFreeList(t *testing.T) {
 		t.Fatalf("active evidence = %#v", records)
 	}
 
-	if _, stderr, err := runCLIForTest([]string{"--db", database, "complete", "BL-1", "--actor", "worker"}); err != nil || stderr != "" {
+	if _, stderr, err := runCLIForTest([]string{"--db", database, "complete", backlogID, "--actor", "worker"}); err != nil || stderr != "" {
 		t.Fatalf("complete = stderr %q err %v", stderr, err)
 	}
 
 	cliGitOutput(t, root, "add", "overlap.txt")
 	cliGitOutput(t, root, "commit", "-m", "clean")
-	if _, _, err := runCLIForTest([]string{"--db", database, "create", "--epic", "EP-1", "--title", "none", "--assignee", "worker", "--actor", "worker"}); err != nil {
-		t.Fatal(err)
+	stdout, stderr, err = runCLIForTest([]string{"--db", database, "create", "--epic", epicID, "--title", "none", "--assignee", "worker", "--actor", "worker", "--json"})
+	if err != nil || stderr != "" {
+		t.Fatalf("create none = stdout %q stderr %q err %v", stdout, stderr, err)
 	}
-	if _, _, err := runCLIForTest([]string{"--db", database, "start", "BL-2", "--actor", "worker"}); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
+		t.Fatalf("decode none create: %v", err)
 	}
-	if _, stderr, err := runCLIForTest([]string{"--db", database, "evidence", "none", "BL-2", "--reason", "qa", "--actor", "worker"}); err != nil || stderr != "" {
+	noneBacklogID := "BL-" + strconv.FormatInt(created.Backlog.ID, 10)
+	if _, stderr, err := runCLIForTest([]string{"--db", database, "start", noneBacklogID, "--actor", "worker"}); err != nil || stderr != "" {
+		t.Fatalf("start none = stderr %q err %v", stderr, err)
+	}
+	if _, stderr, err := runCLIForTest([]string{"--db", database, "evidence", "none", noneBacklogID, "--reason", "qa", "--actor", "worker"}); err != nil || stderr != "" {
 		t.Fatalf("none evidence = stderr %q err %v", stderr, err)
 	}
 }
