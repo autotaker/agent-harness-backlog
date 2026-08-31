@@ -25,3 +25,7 @@ coverage.html
 node_modules/
 .textlintcache
 npm-debug.log*
+
+# Playwright E2E artifacts
+/test-results/
+/playwright-report/

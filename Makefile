@@ -14,7 +14,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || printf 'unknown')
 BUILD_TIME ?= $(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildTime=$(BUILD_TIME)
 
-.PHONY: help fmt fmt-check lint lint-docs vet test test-build test-docs test-race go-files go-packages build check clean tidy
+.PHONY: help fmt fmt-check lint lint-docs vet test test-build test-docs test-e2e test-race go-files go-packages build check clean tidy
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,7 @@ help:
 		'  test       Run tests' \
 		'  test-build Run build-tool boundary tests' \
 		'  test-docs  Run Japanese Markdown tooling tests' \
+		'  test-e2e   Run local browser end-to-end tests' \
 		'  test-race  Run tests with the race detector' \
 		'  go-files    List repository-owned Go source files' \
 		'  go-packages List repository-owned Go packages' \
@@ -63,6 +64,9 @@ test-build:
 
 test-docs:
 	@npm run test:docs
+
+test-e2e:
+	@npm run test:e2e
 
 test-race:
 	@$(GO_PACKAGE_SCOPE) -- $(GO) test -race
